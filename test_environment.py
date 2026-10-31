@@ -68,6 +68,44 @@ def test_same_seed_same_session():
     assert trace(7) == trace(7), "Same seed must reproduce the same session"
 
 
+def test_value_iteration_matches_simulation():
+    from value_iteration import solve, simulate_oracle
+    env = MemoryLabEnv()
+    sol = solve(env)
+    mean, se = simulate_oracle(env, sol, episodes=1000)
+    assert abs(sol.V[0, 0, 0] - mean) < 4 * se, "Value iteration disagrees with simulation"
+
+
+def test_optimal_beats_every_simple_rule():
+    from value_iteration import solve, simulate_policy
+    from environment import fixed_cycle_policy, fatigue_aware_policy
+    env = MemoryLabEnv()
+    best = solve(env).V[0, 0, 0]
+    for policy in (fixed_cycle_policy, fatigue_aware_policy):
+        assert simulate_policy(env, policy, episodes=500)[0] < best
+
+
+def test_belief_is_a_valid_probability():
+    from q_learning import BeliefTracker
+    env = MemoryLabEnv()
+    tr = BeliefTracker(env)
+    tr.update(0, REVIEW, None, 0)
+    tr.update(0, RECALL, True, 1)
+    assert abs(tr.b.sum() - 1) < 1e-9 and (tr.b >= 0).all()
+
+
+def test_correct_answers_raise_belief_wrong_answers_lower_it():
+    from q_learning import BeliefTracker
+    env = MemoryLabEnv()
+    right, wrong = BeliefTracker(env), BeliefTracker(env)
+    for tr in (right, wrong):
+        tr.update(0, REVIEW, None, 0)
+        tr.update(0, REVIEW, None, 0)
+    right.update(0, RECALL, True, 0)
+    wrong.update(0, RECALL, False, 0)
+    assert right.expected > wrong.expected
+
+
 if __name__ == "__main__":
     tests = [f for name, f in dict(globals()).items() if name.startswith("test_")]
     failed = 0
