@@ -1,109 +1,97 @@
 """
-Quick behaviour tests for the MemoryLab simulator.
-Run from the same folder as environment.py:   python3 test_environment.py
-Each test checks that the simulated student behaves the way we designed it to.
+Behaviour tests for MemoryLab (v2).
+Run from the project folder:   python3 test_environment.py
+Each test checks that the simulated student, or an algorithm, behaves as designed.
 """
 
 import numpy as np
-from environment import (MemoryLabEnv, PROFILES, REVIEW, RECALL, BREAK,
-                         MAX_MASTERY, _check_transition_model)
+
+from baselines import run_sessions, table_policy, fixed_policy, random_policy, simple_rule_policy
+from environment import (BREAK, MAX_F, N_STATES, PROFILES, RECALL, REVIEW, START_STATE,
+                         StudentSimulator, build_mdp, check_model, state_index, transition)
+from value_iteration import policy_evaluation, solve_profile
+
+A = PROFILES["A"]
 
 
-def final_mastery(action, profile="steady", episodes=500):
-    """Average true mastery at the end of a session that always takes one action."""
-    env = MemoryLabEnv(profile=PROFILES[profile])
-    results = []
-    for i in range(episodes):
-        env.reset(seed=i)
-        done = False
-        while not done:
-            _, _, done, info = env.step(action)
-        results.append(info["mastery"])
-    return np.mean(results)
+def gain_prob(profile, m, f, a, action):
+    return sum(q for q, (m2, _, _) in transition(profile, m, f, a, action) if m2 == m + 1)
 
 
-def test_probabilities_are_valid():
-    _check_transition_model()
+def test_45_states_and_valid_probabilities():
+    assert N_STATES == 45
+    check_model()
 
 
-def test_breaks_alone_teach_nothing():
-    assert final_mastery(BREAK) == 0, "Resting all session should not create knowledge"
+def test_breaks_never_increase_mastery():
+    for m in range(5):
+        assert gain_prob(A, m, 0, 2, BREAK) == 0
 
 
-def test_reviewing_builds_mastery():
-    assert final_mastery(REVIEW) > 1.5, "Reviewing all session should build knowledge"
+def test_attention_and_fatigue_affect_learning():
+    assert gain_prob(A, 1, 0, 2, RECALL) > gain_prob(A, 1, 0, 0, RECALL), "Low attention should hurt recall"
+    assert gain_prob(A, 1, 0, 2, REVIEW) > gain_prob(A, 1, 2, 2, REVIEW), "Fatigue should hurt review"
 
 
-def test_fast_forgetters_retain_less():
-    assert final_mastery(REVIEW, "fast_forgetter") < final_mastery(REVIEW, "steady")
+def test_recall_is_better_than_review_when_focused_but_needs_prior_mastery():
+    assert gain_prob(A, 2, 0, 2, RECALL) > gain_prob(A, 2, 0, 2, REVIEW)
+    assert gain_prob(A, 0, 0, 2, RECALL) < gain_prob(A, 0, 0, 2, REVIEW)
 
 
-def test_mastery_is_hidden():
-    obs = MemoryLabEnv(seed=0).reset()
-    assert "mastery" not in obs, "The agent must not see mastery directly"
+def test_profile_c_tires_faster():
+    def tire(p):
+        return sum(q for q, (_, f2, _) in transition(p, 1, 0, 2, RECALL) if f2 == 1)
+    assert tire(PROFILES["C"]) > tire(A)
 
 
-def test_studying_causes_fatigue_and_breaks_relieve_it():
-    env = MemoryLabEnv(seed=1)
-    env.reset(seed=1)
+def test_breaks_reduce_fatigue():
+    res = run_sessions(A, lambda s, t, rng: np.full(len(s), RECALL if t < 10 else BREAK), n=500, length=20)
+    assert res["avg_fatigue"].mean() < 1.5
+    sim = StudentSimulator(A, seed=0)
     for _ in range(10):
-        env.step(RECALL)
-    assert env.fatigue > 0, "Ten quizzes in a row should tire the student"
-    for _ in range(5):
-        env.step(BREAK)
-    assert env.fatigue == 0, "Several breaks should let them recover"
-
-
-def test_knowing_more_means_more_correct_answers():
-    env = MemoryLabEnv()
-    assert env.p_correct(MAX_MASTERY, 0) > env.p_correct(0, 0)
-    assert env.p_correct(MAX_MASTERY, 2) < env.p_correct(MAX_MASTERY, 0), "Fatigue should cause slips"
+        sim.step(RECALL)
+    tired = sim.state[1]
+    for _ in range(8):
+        sim.step(BREAK)
+    assert sim.state[1] < tired or tired == 0
 
 
 def test_same_seed_same_session():
     def trace(seed):
-        env = MemoryLabEnv()
-        env.reset(seed=seed)
-        return [env.step(RECALL)[0]["correct"] for _ in range(20)]
-    assert trace(7) == trace(7), "Same seed must reproduce the same session"
+        sim = StudentSimulator(A)
+        sim.reset(seed=seed)
+        return [sim.step(t % 3)[0] for t in range(30)]
+    assert trace(5) == trace(5)
 
 
-def test_value_iteration_matches_simulation():
-    from value_iteration import solve, simulate_oracle
-    env = MemoryLabEnv()
-    sol = solve(env)
-    mean, se = simulate_oracle(env, sol, episodes=1000)
-    assert abs(sol.V[0, 0, 0] - mean) < 4 * se, "Value iteration disagrees with simulation"
+def test_value_iteration_matches_exact_policy_evaluation():
+    for name in PROFILES:
+        res = solve_profile(name)
+        P, R = build_mdp(PROFILES[name])
+        assert np.allclose(policy_evaluation(P, R, res.policy), res.V, atol=1e-6)
 
 
-def test_optimal_beats_every_simple_rule():
-    from value_iteration import solve, simulate_policy
-    from environment import fixed_cycle_policy, fatigue_aware_policy
-    env = MemoryLabEnv()
-    best = solve(env).V[0, 0, 0]
-    for policy in (fixed_cycle_policy, fatigue_aware_policy):
-        assert simulate_policy(env, policy, episodes=500)[0] < best
+def test_optimal_policy_beats_every_baseline():
+    for name, prof in PROFILES.items():
+        P, R = build_mdp(prof)
+        res = solve_profile(name)
+        best = res.V[state_index(*START_STATE)]
+        for pol in (fixed_policy, random_policy, simple_rule_policy):
+            sim = run_sessions(prof, pol, n=1000, seed=1)["cumulative_reward"].mean()
+            opt = run_sessions(prof, table_policy(res.policy), n=1000, seed=1)["cumulative_reward"].mean()
+            assert opt > sim, (name, pol.__name__)
 
 
-def test_belief_is_a_valid_probability():
-    from q_learning import BeliefTracker
-    env = MemoryLabEnv()
-    tr = BeliefTracker(env)
-    tr.update(0, REVIEW, None, 0)
-    tr.update(0, RECALL, True, 1)
-    assert abs(tr.b.sum() - 1) < 1e-9 and (tr.b >= 0).all()
+def test_profiles_get_different_optimal_policies():
+    pols = {n: solve_profile(n).policy for n in PROFILES}
+    assert (pols["A"] != pols["B"]).sum() > 0
+    assert (pols["A"] != pols["C"]).sum() > 0
 
 
-def test_correct_answers_raise_belief_wrong_answers_lower_it():
-    from q_learning import BeliefTracker
-    env = MemoryLabEnv()
-    right, wrong = BeliefTracker(env), BeliefTracker(env)
-    for tr in (right, wrong):
-        tr.update(0, REVIEW, None, 0)
-        tr.update(0, REVIEW, None, 0)
-    right.update(0, RECALL, True, 0)
-    wrong.update(0, RECALL, False, 0)
-    assert right.expected > wrong.expected
+def test_q_learning_matches_value_iteration():
+    from q_learning import compare_with_vi, q_learning
+    Q, _ = q_learning(A, episodes=8000, eval_every=10**9)
+    assert compare_with_vi(A, Q)["agreement"] > 0.8
 
 
 if __name__ == "__main__":

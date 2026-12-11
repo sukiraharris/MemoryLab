@@ -1,0 +1,330 @@
+"""
+MemoryLab — experiments for the final report
+
+Runs every experiment in the project plan and saves tables to results/ and
+figures to figures/:
+
+  1. Optimal policy per profile (value iteration)        fig1_policies.png
+  2. Value iteration convergence                         fig2_convergence.png
+  3. Optimal vs baseline policies, four metrics           results/metrics.csv, fig3_metrics.png
+  4. Example study sessions under the optimal policy      fig4_sessions.png
+  5. Cross-profile transfer: policy for X used on Y       results/transfer.csv, fig5_transfer.png
+  6. Sensitivity to reward weights and discount factor    results/sensitivity.csv, fig6_sensitivity.png
+  7. Q-learning vs value iteration                        results/q_learning.csv, fig7_q_learning.png
+
+Run:  python3 experiments.py      (about 1 minute)
+"""
+
+from __future__ import annotations
+
+import csv
+import os
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+from matplotlib.colors import ListedColormap
+
+from baselines import BASELINES, run_sessions, summarize, table_policy
+from environment import (N_A, N_F, N_M, PROFILES, START_STATE, STATES,
+                         RewardWeights, build_mdp, state_index)
+from q_learning import compare_with_vi, q_learning
+from value_iteration import GAMMA, solve_profile
+
+os.makedirs("results", exist_ok=True)
+os.makedirs("figures", exist_ok=True)
+
+N_SESSIONS = 2000
+
+# ---- Figure style (validated categorical palette; text stays in neutral inks) ----
+INK, INK_2, GRID = "#191919", "#666666", "#e6e6e6"
+PROFILE_COLOR = {"A": "#257de0", "B": "#f47230", "C": "#00b894"}
+ACTION_COLOR = ["#257de0", "#f47230", "#e9e9e9"]          # review, recall, break
+ACCENT, NEUTRAL = "#257de0", "#b8b8b8"
+plt.rcParams.update({
+    "figure.dpi": 150, "savefig.dpi": 200, "savefig.bbox": "tight",
+    "font.size": 10, "axes.titlesize": 11, "axes.titleweight": "bold",
+    "axes.edgecolor": INK_2, "axes.labelcolor": INK, "text.color": INK,
+    "xtick.color": INK_2, "ytick.color": INK_2,
+    "axes.spines.top": False, "axes.spines.right": False,
+    "axes.grid": True, "grid.color": GRID, "grid.linewidth": 0.8, "axes.axisbelow": True,
+    "legend.frameon": False,
+})
+
+
+def plabel(name):
+    return f"{name}: {PROFILES[name].label}"
+
+
+def write_csv(path, header, rows):
+    with open(path, "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(header)
+        w.writerows(rows)
+
+
+# ---------------------------------------------------------------------------
+# 1 & 2. Value iteration per profile
+# ---------------------------------------------------------------------------
+
+vi = {name: solve_profile(name) for name in PROFILES}
+start = state_index(*START_STATE)
+
+fig, axes = plt.subplots(N_A, len(PROFILES), figsize=(9, 8.2), sharex=True, sharey=True)
+cmap = ListedColormap(ACTION_COLOR)
+short = ("Review", "Recall", "Break")
+for col, name in enumerate(PROFILES):
+    table = vi[name].policy.reshape(N_M, N_F, N_A)
+    for row, att in enumerate(reversed(range(N_A))):
+        ax = axes[row, col]
+        grid = table[:, :, att]
+        ax.imshow(grid, cmap=cmap, vmin=0, vmax=2, origin="lower", aspect="auto")
+        for m in range(N_M):
+            for f in range(N_F):
+                act = grid[m, f]
+                ax.text(f, m, short[act], ha="center", va="center", fontsize=8,
+                        color="white" if act < 2 else INK_2, fontweight="bold" if act < 2 else "normal")
+        ax.set_xticks(range(N_F)); ax.set_yticks(range(N_M)); ax.grid(False)
+        ax.set_xticks(np.arange(-.5, N_F), minor=True); ax.set_yticks(np.arange(-.5, N_M), minor=True)
+        ax.grid(which="minor", color="white", linewidth=2); ax.tick_params(which="minor", length=0)
+        for sp in ax.spines.values(): sp.set_visible(False)
+        if row == 0: ax.set_title(plabel(name), fontsize=10)
+        if col == 0: ax.set_ylabel(f"Attention {att}\n\nmastery")
+        if row == N_A - 1: ax.set_xlabel("fatigue")
+fig.suptitle("Optimal study action in each of the 45 states (value iteration, γ = 0.95)",
+             x=0.02, ha="left", fontweight="bold", fontsize=12)
+fig.tight_layout()
+fig.savefig("figures/fig1_policies.png"); plt.close(fig)
+
+fig, ax = plt.subplots(figsize=(6.5, 3.4))
+for name in PROFILES:
+    ax.semilogy(vi[name].deltas, color=PROFILE_COLOR[name], lw=2, label=plabel(name))
+ax.axhline(1e-8, color=INK_2, lw=1, ls="--")
+ax.text(len(vi["A"].deltas) * 0.98, 1.6e-8, "stopping threshold θ = 1e-8", ha="right", color=INK_2, fontsize=8)
+ax.set_xlabel("sweep"); ax.set_ylabel("max |V change|")
+ax.set_title("Value iteration converges in about 300 sweeps", loc="left")
+ax.legend(fontsize=8)
+fig.savefig("figures/fig2_convergence.png"); plt.close(fig)
+
+# ---------------------------------------------------------------------------
+# 3. Optimal vs baselines on the four metrics
+# ---------------------------------------------------------------------------
+
+POLICY_ORDER = ["Optimal (VI)"] + list(BASELINES)
+metric_rows, summ = [], {}
+for name, prof in PROFILES.items():
+    pols = {"Optimal (VI)": table_policy(vi[name].policy), **BASELINES}
+    for pname, pol in pols.items():
+        s = summarize(run_sessions(prof, pol, n=N_SESSIONS, seed=1))
+        summ[(name, pname)] = s
+        metric_rows.append([name, pname] + [f"{s[k][0]:.4f}" for k in s] + [f"{s[k][1]:.4f}" for k in s])
+keys = list(next(iter(summ.values())).keys())
+write_csv("results/metrics.csv", ["profile", "policy"] + keys + [k + "_ci95" for k in keys], metric_rows)
+
+panels = [("cumulative_reward", "Cumulative reward"), ("final_mastery", "Final mastery (0–4)"),
+          ("avg_fatigue", "Average fatigue (0–2)"), ("mastery_per_study", "Mastery gained per study action")]
+fig, axes = plt.subplots(len(panels), len(PROFILES), figsize=(10, 9), sharey=True)
+for r, (key, title) in enumerate(panels):
+    vals_all = [summ[(n, p)][key][0] for n in PROFILES for p in POLICY_ORDER]
+    lo, hi = min(0, min(vals_all)), max(0, max(vals_all))
+    pad = (hi - lo) * 0.18
+    for c, name in enumerate(PROFILES):
+        ax = axes[r, c]
+        y = np.arange(len(POLICY_ORDER))[::-1]
+        vals = [summ[(name, p)][key][0] for p in POLICY_ORDER]
+        errs = [summ[(name, p)][key][1] for p in POLICY_ORDER]
+        colors = [ACCENT] + [NEUTRAL] * (len(POLICY_ORDER) - 1)
+        ax.barh(y, vals, xerr=errs, color=colors, height=0.62, error_kw=dict(ecolor=INK_2, lw=1, capsize=2))
+        for yi, v, e in zip(y, vals, errs):
+            ax.text(v + (e + pad * 0.1 if v >= 0 else -(e + pad * 0.1)), yi, f"{v:.2f}", va="center",
+                    ha="left" if v >= 0 else "right", fontsize=8, color=INK)
+        ax.set_xlim(lo - (pad if lo < 0 else 0), hi + pad)
+        ax.axvline(0, color=INK_2, lw=0.8)
+        ax.set_yticks(y); ax.set_yticklabels(POLICY_ORDER)
+        ax.grid(axis="y", visible=False)
+        if r == 0: ax.set_title(plabel(name), fontsize=10)
+        if c == 0: ax.set_ylabel(title, fontsize=9, fontweight="bold")
+fig.suptitle(f"Optimal policy vs baselines (mean of {N_SESSIONS} sessions of 30 steps, bars show 95% CI)",
+             x=0.02, ha="left", fontweight="bold", fontsize=12)
+fig.tight_layout()
+fig.savefig("figures/fig3_metrics.png"); plt.close(fig)
+
+# ---------------------------------------------------------------------------
+# 4. Example sessions under each profile's optimal policy
+# ---------------------------------------------------------------------------
+
+fig, axes = plt.subplots(len(PROFILES), 1, figsize=(9, 7.5), sharex=True)
+for ax, name in zip(axes, PROFILES):
+    rec = run_sessions(PROFILES[name], table_policy(vi[name].policy), n=1, seed=7, record=True)
+    states = [STATES[i] for i in rec["states"][:, 0]]
+    t = np.arange(len(states))
+    ax.step(t, [s[0] for s in states], where="post", color=INK, lw=2.4, label="mastery")
+    ax.step(t, [s[1] for s in states], where="post", color=INK_2, lw=1.4, ls="--", label="fatigue")
+    ax.step(t, [s[2] for s in states], where="post", color=NEUTRAL, lw=1.6, ls=":", label="attention")
+    for i, a in enumerate(rec["actions"][:, 0]):
+        ax.add_patch(plt.Rectangle((i, -0.85), 1, 0.45, color=ACTION_COLOR[a], lw=0,
+                                   ec="white"))
+    ax.set_ylim(-1, 4.4); ax.set_yticks(range(5))
+    ax.set_title(plabel(name), loc="left", fontsize=10)
+    ax.grid(axis="x", visible=False)
+line_h, line_l = axes[0].get_legend_handles_labels()
+handles = line_h + [plt.Rectangle((0, 0), 1, 1, color=c) for c in ACTION_COLOR]
+labels = line_l + [f"action: {a.lower()}" for a in short]
+axes[-1].set_xlabel("step")
+fig.suptitle("One example session per profile under its optimal policy", x=0.02, ha="left",
+             fontweight="bold", fontsize=12)
+fig.tight_layout(rect=(0, 0.05, 1, 1))
+fig.legend(handles, labels, ncol=6, loc="lower center", fontsize=8, bbox_to_anchor=(0.5, 0.0))
+fig.savefig("figures/fig4_sessions.png"); plt.close(fig)
+
+# ---------------------------------------------------------------------------
+# 5. Cross-profile transfer
+# ---------------------------------------------------------------------------
+
+# Exact expected discounted value from the start state, by policy evaluation
+# (no simulation noise), plus simulated 30-step session reward for reference.
+from value_iteration import policy_evaluation
+
+names = list(PROFILES)
+V = np.zeros((3, 3)); T = np.zeros((3, 3)); T_ci = np.zeros((3, 3))
+for j, dst in enumerate(names):
+    P_d, R_d = build_mdp(PROFILES[dst])
+    for i, src in enumerate(names):
+        V[i, j] = policy_evaluation(P_d, R_d, vi[src].policy)[start]
+        s = summarize(run_sessions(PROFILES[dst], table_policy(vi[src].policy), n=N_SESSIONS * 2, seed=2))
+        T[i, j], T_ci[i, j] = s["cumulative_reward"]
+own = V.diagonal()[None, :]
+loss = V - own                                   # value lost vs the student's own optimal policy
+loss_pct = 100 * loss / np.abs(own)
+write_csv("results/transfer.csv",
+          ["policy_from", "evaluated_on", "exact_discounted_value", "value_lost", "value_lost_pct",
+           "simulated_session_reward", "ci95"],
+          [[names[i], names[j], f"{V[i,j]:.4f}", f"{loss[i,j]:.4f}", f"{loss_pct[i,j]:.2f}",
+            f"{T[i,j]:.4f}", f"{T_ci[i,j]:.4f}"] for i in range(3) for j in range(3)])
+
+fig, ax = plt.subplots(figsize=(6.4, 4.8))
+vmax = max(5.0, -loss_pct.min())
+im = ax.imshow(-loss_pct, cmap="Blues", vmin=0, vmax=vmax)
+for i in range(3):
+    for j in range(3):
+        txt = f"{V[i, j]:.3f}\nown policy" if i == j else f"{V[i, j]:.3f}\n{loss_pct[i, j]:+.1f}%"
+        ax.text(j, i, txt, ha="center", va="center", fontsize=9,
+                color="white" if -loss_pct[i, j] > vmax * 0.55 else INK)
+ax.set_xticks(range(3)); ax.set_yticks(range(3))
+ax.set_xticklabels([plabel(n).replace(": ", "\n") for n in names], fontsize=8)
+ax.set_yticklabels([plabel(n).replace(": ", "\n") for n in names], fontsize=8)
+ax.set_xlabel("student the policy is used on"); ax.set_ylabel("profile the policy was optimised for")
+ax.grid(False)
+cb = fig.colorbar(im, ax=ax, shrink=0.8)
+cb.set_label("% of expected value lost vs own policy")
+cb.ax.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda x, _: f"{x:.0f}%"))
+ax.set_title("Does a policy built for one student work for another?\n"
+             "Exact expected discounted value from the start state", loc="left", fontsize=10)
+fig.savefig("figures/fig5_transfer.png"); plt.close(fig)
+
+# ---------------------------------------------------------------------------
+# 6. Sensitivity to reward weights and discount factor
+# ---------------------------------------------------------------------------
+
+fatigue_ws = [0.0, 0.025, 0.05, 0.1, 0.2, 0.4]
+gammas = [0.8, 0.9, 0.95, 0.99]
+sens_rows = []
+sens = {"w": {n: [] for n in names}, "g": {n: [] for n in names}}
+for name in names:
+    for wf in fatigue_ws:
+        w = RewardWeights(w_fatigue=wf)
+        pol = solve_profile(name, w).policy
+        s = summarize(run_sessions(PROFILES[name], table_policy(pol), n=N_SESSIONS, weights=w, seed=3))
+        sens["w"][name].append((s["break_share"][0], s["final_mastery"][0]))
+        sens_rows.append([name, "w_fatigue", wf, f"{s['break_share'][0]:.4f}", f"{s['final_mastery'][0]:.4f}",
+                          f"{s['avg_fatigue'][0]:.4f}"])
+    for g in gammas:
+        pol = solve_profile(name, gamma=g).policy
+        s = summarize(run_sessions(PROFILES[name], table_policy(pol), n=N_SESSIONS, seed=3))
+        sens["g"][name].append((s["break_share"][0], s["final_mastery"][0]))
+        sens_rows.append([name, "gamma", g, f"{s['break_share'][0]:.4f}", f"{s['final_mastery'][0]:.4f}",
+                          f"{s['avg_fatigue'][0]:.4f}"])
+write_csv("results/sensitivity.csv", ["profile", "parameter", "value", "break_share", "final_mastery", "avg_fatigue"],
+          sens_rows)
+
+fig, axes = plt.subplots(2, 2, figsize=(10, 6.4), sharey="row")
+for col, (key, xs, xlabel) in enumerate([("w", fatigue_ws, "fatigue penalty weight  w_fatigue  (default 0.05)"),
+                                         ("g", gammas, "discount factor  γ  (default 0.95)")]):
+    for row, (idx, ylabel, fmt) in enumerate([(0, "share of steps on breaks", "{:.0%}"),
+                                              (1, "final mastery (0–4)", "{:.1f}")]):
+        ax = axes[row, col]
+        for name in names:
+            ys = [v[idx] for v in sens[key][name]]
+            ax.plot(range(len(xs)), ys, marker="o", ms=5, lw=2, color=PROFILE_COLOR[name], label=plabel(name),
+                    mec="white", mew=1.2)
+        if row == 0:
+            ax.yaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1.0))
+        ax.set_xticks(range(len(xs))); ax.set_xticklabels([str(x) for x in xs])
+        if col == 0: ax.set_ylabel(ylabel)
+        if row == 1: ax.set_xlabel(xlabel)
+axes[0, 0].legend(fontsize=8)
+fig.suptitle("How reward weights and the discount factor change the optimal policy", x=0.02, ha="left",
+             fontweight="bold", fontsize=12)
+fig.tight_layout()
+fig.savefig("figures/fig6_sensitivity.png"); plt.close(fig)
+
+# ---------------------------------------------------------------------------
+# 7. Q-learning vs value iteration
+# ---------------------------------------------------------------------------
+
+q_rows, curves = [], {}
+for name, prof in PROFILES.items():
+    Q, curve = q_learning(prof, seed=0)
+    curves[name] = curve
+    cmp = compare_with_vi(prof, Q)
+    q_s = summarize(run_sessions(prof, table_policy(Q.argmax(axis=1)), n=N_SESSIONS, seed=1))
+    q_rows.append([name, f"{cmp['agreement']:.4f}", f"{cmp['value_error']:.4f}",
+                   f"{q_s['cumulative_reward'][0]:.4f}", f"{summ[(name, 'Optimal (VI)')]['cumulative_reward'][0]:.4f}",
+                   f"{q_s['final_mastery'][0]:.4f}"])
+write_csv("results/q_learning.csv", ["profile", "policy_agreement_with_vi", "mean_abs_value_error",
+                                     "q_learning_reward", "vi_reward", "q_learning_final_mastery"], q_rows)
+
+fig, axes = plt.subplots(1, 3, figsize=(11, 3.6), sharey=False)
+for ax, name in zip(axes, names):
+    ep, r = zip(*curves[name])
+    ax.plot(ep, r, color=PROFILE_COLOR[name], lw=2, label="Q-learning (greedy policy)")
+    ax.axhline(summ[(name, "Optimal (VI)")]["cumulative_reward"][0], color=INK, ls="--", lw=1.3, label="value iteration")
+    ax.axhline(summ[(name, "Simple rule")]["cumulative_reward"][0], color=INK_2, ls=":", lw=1.3, label="simple rule")
+    ax.set_title(plabel(name), loc="left", fontsize=10)
+    ax.set_xlabel("training sessions")
+    ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda x, _: f"{x/1000:.0f}k"))
+axes[0].set_ylabel("cumulative reward per session")
+axes[0].legend(fontsize=8, loc="lower right")
+fig.suptitle("Q-learning learns the optimal policy without knowing the transition probabilities",
+             x=0.02, ha="left", fontweight="bold", fontsize=12)
+fig.tight_layout()
+fig.savefig("figures/fig7_q_learning.png"); plt.close(fig)
+
+# ---------------------------------------------------------------------------
+# Printed summary
+# ---------------------------------------------------------------------------
+
+print("=== 1. Optimal policy: share of session steps per action ===")
+for name in names:
+    s = run_sessions(PROFILES[name], table_policy(vi[name].policy), n=N_SESSIONS, seed=1, record=True)
+    shares = np.bincount(s["actions"].ravel(), minlength=3) / s["actions"].size
+    print(f"  {plabel(name):<26} review {shares[0]:.0%}   recall {shares[1]:.0%}   break {shares[2]:.0%}")
+
+print(f"\n=== 3. Metrics (mean of {N_SESSIONS} sessions) ===")
+print(f"  {'':<26}{'policy':<16}{'mastery':>9}{'reward':>9}{'fatigue':>9}{'gain/study':>12}")
+for name in names:
+    for p in POLICY_ORDER:
+        s = summ[(name, p)]
+        print(f"  {plabel(name) if p == POLICY_ORDER[0] else '':<26}{p:<16}{s['final_mastery'][0]:>9.2f}"
+              f"{s['cumulative_reward'][0]:>9.2f}{s['avg_fatigue'][0]:>9.2f}{s['mastery_per_study'][0]:>12.3f}")
+
+print("\n=== 5. Transfer: expected value lost when using another profile's optimal policy (exact) ===")
+for i, src in enumerate(names):
+    print("  policy from " + src + ":  " + "   ".join(
+        f"on {dst} {loss_pct[i, j]:+6.1f}%" for j, dst in enumerate(names)))
+
+print("\n=== 7. Q-learning vs value iteration ===")
+for row in q_rows:
+    print(f"  {row[0]}: agreement {float(row[1]):.0%}, reward {float(row[3]):.2f} vs VI {float(row[4]):.2f}")
+print("\nSaved tables in results/ and figures in figures/.")
