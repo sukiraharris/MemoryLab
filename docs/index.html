@@ -1,558 +1,791 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>A neuron on your screen · Sukira Harris</title>
-<meta name="description" content="Live, interactive simulations of neurons firing: the Hodgkin-Huxley model, Izhikevich cell types, and a 1,000-neuron network.">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MemoryLab</title>
+<meta name="description" content="An adaptive study system using reinforcement learning. CS 4100 final project by Sukira Harris.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
-  :root {
-    --slide: #EEEBF1;      /* pale stained-slide background */
-    --paper: #F8F6FA;
-    --ink: #1E1A2E;
-    --dim: #6B6480;
-    --rule: #D6D0DE;
-    --hema: #41338A;       /* hematoxylin: excitatory, voltage */
-    --eosin: #C8416B;      /* eosin: inhibitory, sodium inactivation */
-    --teal: #2F7E79;       /* potassium */
-    --serif: 'Newsreader', Georgia, 'Times New Roman', serif;
-    --sans: 'Public Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+/* Layout: a study notebook. One working spread for the session, then policy grids, comparisons and training. */
+:root {
+  --paper: #F8F2EE;
+  --panel: #FFFCFA;
+  --ink: #2B1A1F;
+  --muted: #7B6569;
+  --line: #E6D9D4;
+  --wine: #7A1F33;
+  --wine-soft: #F2E2E4;
+  --good: #2F6B4F;
+  --warn: #A8681F;
+  --font-display: "Young Serif", "Iowan Old Style", Georgia, serif;
+  --font-body: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-data: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #1A1214; --panel: #22181B; --ink: #F2E9E6; --muted: #AA979A; --line: #3B2B2F;
+    --wine: #DD7D92; --wine-soft: #3A1E26; --good: #74C49A; --warn: #E2A75E; color-scheme: dark;
   }
-  * { box-sizing: border-box; }
-  html { background: var(--slide); }
-  body {
-    margin: 0; color: var(--ink); font-family: var(--serif);
-    font-size: 18px; line-height: 1.6; background: var(--slide);
-  }
-  .wrap { max-width: 1120px; margin: 0 auto; padding: 56px 24px 80px; }
+}
+:root[data-theme="dark"] {
+  --paper: #1A1214; --panel: #22181B; --ink: #F2E9E6; --muted: #AA979A; --line: #3B2B2F;
+  --wine: #DD7D92; --wine-soft: #3A1E26; --good: #74C49A; --warn: #E2A75E; color-scheme: dark;
+}
 
-  header { max-width: 40rem; margin-bottom: 64px; }
-  h1 {
-    font-weight: 500; font-size: clamp(40px, 7vw, 76px); line-height: 1.02;
-    letter-spacing: -0.02em; margin: 0 0 20px;
-  }
-  .lede { font-size: 21px; line-height: 1.5; color: var(--ink); margin: 0; }
-  .byline { font-family: var(--sans); font-size: 14px; color: var(--dim); margin-top: 18px; }
-  .byline a { color: var(--hema); }
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-body); font-size: 15px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 32px 64px;
+}
+.wrap { max-width: 1080px; margin: 0 auto; display: flex; flex-direction: column; gap: 56px; }
 
-  section {
-    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-    gap: 40px; padding: 48px 0; border-top: 1px solid var(--rule);
-  }
-  h2 { font-weight: 500; font-size: 30px; line-height: 1.15; margin: 0 0 16px; letter-spacing: -0.01em; }
-  .copy p { margin: 0 0 14px; max-width: 34ch; }
-  .copy p.try { font-style: italic; color: var(--dim); }
+header { display: grid; gap: 12px; max-width: 760px; }
+.eyebrow { font-family: var(--font-data); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+h1 { font-family: var(--font-display); font-weight: 400; font-size: clamp(40px, 7vw, 64px); line-height: 1; margin: 0; color: var(--wine); }
+.lede { font-size: 18px; margin: 0; max-width: 64ch; }
+.lede em { font-style: normal; color: var(--wine); }
 
-  figure { margin: 0; }
-  .scope {
-    background: var(--paper); border: 1px solid var(--rule); border-radius: 6px;
-    padding: 14px 14px 10px;
-  }
-  canvas { display: block; width: 100%; }
-  .c-main { height: 260px; }
-  .c-small { height: 110px; margin-top: 6px; }
-  .c-strip { height: 38px; margin-top: 4px; }
-  .c-raster { height: 380px; }
-  .c-pop { height: 90px; margin-top: 6px; }
+h2 { font-family: var(--font-display); font-weight: 400; font-size: 26px; margin: 0; text-wrap: balance; }
+.section-head { display: grid; gap: 6px; margin-bottom: 20px; max-width: 72ch; }
+.section-head p { margin: 0; color: var(--muted); }
 
-  .legend, .readout {
-    font-family: var(--sans); font-size: 13px; color: var(--dim);
-    display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center;
-  }
-  .legend { margin: 8px 2px 2px; }
-  .swatch { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
-  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; vertical-align: middle; margin-right: 6px; }
-  .readout { margin-top: 14px; justify-content: space-between; }
-  .readout strong { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.spread { display: grid; grid-template-columns: minmax(0, 380px) minmax(0, 1fr); gap: 24px; align-items: start; }
+@media (max-width: 820px) { .spread { grid-template-columns: minmax(0, 1fr); } }
 
-  .controls {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-    gap: 14px 24px; margin-top: 18px; font-family: var(--sans); font-size: 14px;
-  }
-  .control label { display: flex; justify-content: space-between; margin-bottom: 4px; color: var(--ink); }
-  .control output { color: var(--dim); font-variant-numeric: tabular-nums; }
-  input[type=range] { width: 100%; accent-color: var(--hema); }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 20px; display: grid; gap: 20px; min-width: 0; }
+.panel > * { min-width: 0; }
 
-  .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
-  button {
-    font-family: var(--sans); font-size: 14px; font-weight: 500;
-    padding: 8px 14px; border-radius: 4px; cursor: pointer;
-    border: 1px solid var(--rule); background: var(--paper); color: var(--ink);
-  }
-  button:hover { border-color: var(--hema); }
-  button.primary { background: var(--hema); border-color: var(--hema); color: #fff; }
-  button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
-  button:focus-visible, input:focus-visible { outline: 2px solid var(--eosin); outline-offset: 2px; }
+.field { display: grid; gap: 6px; }
+label, .label { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+select {
+  font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--line);
+  border-radius: 6px; padding: 8px 10px; width: 100%;
+}
+button {
+  font: inherit; font-weight: 600; cursor: pointer; border-radius: 6px; padding: 10px 12px;
+  border: 1px solid var(--wine); background: var(--wine); color: var(--panel);
+  transition: transform .08s ease, opacity .15s ease;
+}
+button.ghost { background: transparent; color: var(--wine); }
+button:hover:not(:disabled) { opacity: .88; }
+button:active:not(:disabled) { transform: translateY(1px); }
+button:disabled { opacity: .35; cursor: not-allowed; }
+button:focus-visible, select:focus-visible { outline: 2px solid var(--wine); outline-offset: 2px; }
+.actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.action-btn { display: grid; gap: 2px; text-align: left; }
+.action-btn small { font-weight: 400; font-size: 12px; opacity: .8; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.row > select { flex: 1 1 160px; width: auto; }
 
-  .type-note { font-family: var(--sans); font-size: 14px; color: var(--dim); margin-top: 12px; min-height: 2.8em; }
+.meters { display: grid; gap: 12px; }
+.meter { display: grid; grid-template-columns: 92px 1fr 64px; align-items: center; gap: 10px; }
+.pips { display: flex; gap: 5px; }
+.pip { flex: 1; height: 10px; border-radius: 3px; background: var(--line); transition: background .2s ease; }
+.meter.mastery .pip.on { background: var(--wine); }
+.meter.fatigue .pip.on { background: var(--warn); }
+.meter.attention .pip.on { background: var(--good); }
+.meter-val { font-family: var(--font-data); font-size: 13px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 
-  footer {
-    border-top: 1px solid var(--rule); padding-top: 28px; font-family: var(--sans);
-    font-size: 14px; color: var(--dim);
-  }
-  footer a { color: var(--hema); }
+.status { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.stat-value { font-family: var(--font-data); font-size: 22px; font-variant-numeric: tabular-nums; }
 
-  @media (max-width: 820px) {
-    .wrap { padding-top: 36px; }
-    section { grid-template-columns: 1fr; gap: 20px; }
-    .copy p { max-width: none; }
-    .c-raster { height: 300px; }
-  }
+.log-wrap { overflow: auto; max-height: 540px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { position: sticky; top: 0; background: var(--panel); font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+td.num { font-family: var(--font-data); font-size: 13px; }
+.chip { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; }
+.chip.a0 { background: var(--wine-soft); color: var(--wine); }
+.chip.a1 { background: var(--wine); color: var(--panel); }
+.chip.a2 { background: transparent; border: 1px solid var(--line); color: var(--muted); }
+.up { color: var(--good); font-weight: 600; }
+.down { color: var(--wine); font-weight: 600; }
+.empty-log { padding: 28px 16px; color: var(--muted); text-align: center; }
+
+.summary { border-left: 3px solid var(--wine); padding: 4px 0 4px 14px; display: grid; gap: 4px; }
+.summary strong { font-family: var(--font-display); font-weight: 400; font-size: 20px; }
+.summary p { margin: 0; color: var(--muted); font-size: 14px; max-width: 70ch; }
+
+/* Policy grids */
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.tab { background: transparent; color: var(--wine); padding: 6px 12px; font-size: 14px; }
+.tab[aria-pressed="true"] { background: var(--wine); color: var(--panel); }
+.grids { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+@media (max-width: 720px) { .grids { grid-template-columns: minmax(0, 1fr); } }
+.grid-block { display: grid; gap: 8px; min-width: 0; }
+.grid-block h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.grid-block h3 small { display: block; font-weight: 400; color: var(--muted); font-size: 13px; }
+.pgrid { display: grid; grid-template-columns: 24px repeat(3, 1fr); gap: 3px; font-size: 12px; }
+.pgrid .ax { font-family: var(--font-data); color: var(--muted); display: flex; align-items: center; justify-content: center; }
+.cell { padding: 8px 2px; text-align: center; border-radius: 4px; font-weight: 600; }
+.cell.a0 { background: var(--wine-soft); color: var(--wine); }
+.cell.a1 { background: var(--wine); color: var(--panel); }
+.cell.a2 { background: transparent; color: var(--muted); font-weight: 400; box-shadow: inset 0 0 0 1px var(--line); }
+.cell.diff { outline: 2px dashed var(--warn); outline-offset: -2px; }
+.axis-note { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; padding-left: 27px; }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: var(--muted); align-items: center; }
+.legend .chip { margin-right: 4px; }
+.diff-key { display: inline-block; width: 18px; height: 12px; outline: 2px dashed var(--warn); outline-offset: -2px; border-radius: 3px; vertical-align: middle; margin-right: 6px; }
+
+/* Comparison */
+.compare { display: grid; gap: 10px; }
+.cmp-head, .cmp-row { display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 1fr) 64px 70px 70px; gap: 14px; align-items: center; }
+.cmp-head { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.cmp-head span:nth-child(n+3) { text-align: right; }
+@media (max-width: 640px) {
+  .cmp-head { display: none; }
+  .cmp-row { grid-template-columns: minmax(0, 1fr) 64px; }
+  .cmp-row .cmp-track { grid-column: 1 / -1; grid-row: 2; }
+  .cmp-row .cmp-extra { display: none; }
+}
+.cmp-name { font-weight: 500; }
+.cmp-name small { display: block; color: var(--muted); font-weight: 400; font-size: 12px; }
+.cmp-track { position: relative; height: 18px; }
+.cmp-zero { position: absolute; top: -4px; bottom: -4px; width: 1px; background: var(--muted); opacity: .6; }
+.cmp-bar { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: var(--muted); opacity: .5; transition: left .3s ease, width .3s ease; }
+.cmp-bar.best { background: var(--wine); opacity: 1; }
+.cmp-bar.learned { background: var(--good); opacity: 1; }
+.cmp-val { font-family: var(--font-data); font-size: 14px; text-align: right; font-variant-numeric: tabular-nums; }
+.cmp-extra { font-family: var(--font-data); font-size: 13px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* Transfer */
+.transfer-wrap { overflow-x: auto; }
+.transfer { min-width: 520px; }
+.transfer td, .transfer th { text-align: center; white-space: normal; }
+.transfer th:first-child, .transfer td:first-child { text-align: left; }
+.tcell { font-family: var(--font-data); font-size: 14px; border-radius: 6px; padding: 10px 6px; display: grid; gap: 2px; }
+.tcell small { font-family: var(--font-body); font-size: 12px; }
+.finding { margin: 0; max-width: 70ch; }
+.finding strong { color: var(--wine); }
+
+/* Training chart */
+.chart-box { position: relative; width: 100%; aspect-ratio: 16 / 7; max-width: 100%; min-height: 220px; }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.line-key span::before { content: ""; display: inline-block; width: 18px; height: 0; border-top: 2px solid var(--c); margin-right: 6px; vertical-align: middle; }
+.line-key .dash::before { border-top-style: dashed; }
+.line-key .dot::before { border-top-style: dotted; }
+.train-status { font-family: var(--font-data); font-size: 13px; color: var(--muted); }
+
+.notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 24px 40px; }
+.notes h3 { font-family: var(--font-display); font-weight: 400; font-size: 18px; margin: 0 0 6px; }
+.notes p { margin: 0; max-width: 62ch; }
+code { font-family: var(--font-data); font-size: 13px; background: var(--wine-soft); padding: 1px 5px; border-radius: 4px; }
+footer { font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 16px; display: flex; flex-wrap: wrap; gap: 8px 24px; }
+footer a { color: var(--wine); }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
 <div class="wrap">
-
   <header>
-    <h1>A neuron on your screen</h1>
-    <p class="lede">Three live simulations of how brain cells fire, from a single cell up to a thousand. Everything here is computed in your browser, straight from the equations.</p>
-    <p class="byline">By <a href="https://sukiraharris.github.io/Personal-Website/">Sukira Harris</a></p>
+    <span class="eyebrow">CS 4100 · Sukira Harris · Reinforcement learning</span>
+    <h1>MemoryLab</h1>
+    <p class="lede">An AI tutor decides, step by step, whether a student should review, practise active recall, or take a break. Three simulated students learn differently, and the question is whether <em>each one needs a different study strategy.</em></p>
   </header>
 
-  <!-- Hodgkin-Huxley -->
-  <section id="hh">
-    <div class="copy">
-      <h2>One neuron, the Hodgkin–Huxley way</h2>
-      <p>In 1952, Alan Hodgkin and Andrew Huxley worked out how a nerve cell fires, work that won them the Nobel Prize. Sodium rushes in and the voltage shoots up. Potassium flows out and pulls it back down. That up-and-down is a spike.</p>
-      <p>Push current into the cell with the slider. Below about 6, it stays quiet. Above that, it fires on its own, and more current means faster firing.</p>
-      <p class="try">Try lowering sodium until the spikes vanish, or set current to zero and give the cell a single jolt.</p>
+  <section aria-labelledby="session-h">
+    <div class="section-head">
+      <h2 id="session-h">Run a study session</h2>
+      <p>A session lasts 30 steps. Play the tutor yourself, or hand the session to one of the tutors and watch what it does.</p>
     </div>
-    <figure>
-      <div class="scope">
-        <canvas id="hhV" class="c-main" role="img" aria-label="Membrane voltage of a simulated Hodgkin-Huxley neuron over the last 200 milliseconds"></canvas>
-        <canvas id="hhG" class="c-small" role="img" aria-label="Ion channel gate variables m, h and n over time"></canvas>
-        <div class="legend">
-          <span><span class="swatch" style="background:var(--hema)"></span>m: sodium gates opening</span>
-          <span><span class="swatch" style="background:var(--eosin)"></span>h: sodium gates closing</span>
-          <span><span class="swatch" style="background:var(--teal)"></span>n: potassium gates opening</span>
+
+    <div class="spread">
+      <div class="panel">
+        <div class="field">
+          <label for="profile">Student</label>
+          <select id="profile">
+            <option value="A">A: Stable attention</option>
+            <option value="B">B: Fluctuating attention</option>
+            <option value="C">C: Fatigues quickly</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <span class="label">Your move</span>
+          <div class="actions">
+            <button class="action-btn" id="act-0" data-action="0">Review<small>Revisit material</small></button>
+            <button class="action-btn" id="act-1" data-action="1">Recall<small>Test yourself</small></button>
+            <button class="action-btn" id="act-2" data-action="2">Break<small>Rest</small></button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="tutor">Or let a tutor play</label>
+          <div class="row">
+            <select id="tutor">
+              <option value="opt">Optimal tutor (value iteration)</option>
+              <option value="q">Q-learning tutor</option>
+              <option value="rule">Simple rule</option>
+              <option value="fixed">Fixed schedule</option>
+              <option value="random">Random</option>
+            </select>
+            <button id="auto">Watch</button>
+          </div>
+        </div>
+
+        <div class="meters" aria-live="polite">
+          <div class="meter mastery"><span class="label">Mastery</span><div class="pips" id="pip-m"></div><span class="meter-val" id="val-m"></span></div>
+          <div class="meter fatigue"><span class="label">Fatigue</span><div class="pips" id="pip-f"></div><span class="meter-val" id="val-f"></span></div>
+          <div class="meter attention"><span class="label">Attention</span><div class="pips" id="pip-a"></div><span class="meter-val" id="val-a"></span></div>
+        </div>
+
+        <div class="status">
+          <div><span class="label">Step</span><div class="stat-value" id="step">0 / 30</div></div>
+          <div><span class="label">Score so far</span><div class="stat-value" id="score">0.00</div></div>
+        </div>
+
+        <button class="ghost" id="reset">New session</button>
+      </div>
+
+      <div style="display:grid; gap:16px; min-width:0;">
+        <div class="summary">
+          <strong id="sum-title">Make your first move</strong>
+          <p id="sum-text">Review works at any level. Recall teaches faster, but only once the student knows something and is paying attention. Fatigue and low attention slow learning, and breaks restore both.</p>
+        </div>
+        <div class="log-wrap">
+          <table>
+            <thead><tr><th>Step</th><th>Action</th><th>Mastery</th><th>Fatigue</th><th>Attention</th><th>Reward</th></tr></thead>
+            <tbody id="log"></tbody>
+          </table>
+          <div class="empty-log" id="empty-log">Steps will appear here as the session runs.</div>
         </div>
       </div>
-      <div class="readout">
-        <span>Firing rate: <strong id="hhRate">0</strong> spikes per second</span>
-        <span>Voltage: <strong id="hhVolt">-65</strong> mV</span>
-      </div>
-      <div class="controls">
-        <div class="control"><label for="hhI">Input current <output id="hhIo">10</output></label><input id="hhI" type="range" min="0" max="40" step="0.5" value="10"></div>
-        <div class="control"><label for="hhNa">Sodium channels <output id="hhNao">120</output></label><input id="hhNa" type="range" min="0" max="200" step="1" value="120"></div>
-        <div class="control"><label for="hhK">Potassium channels <output id="hhKo">36</output></label><input id="hhK" type="range" min="0" max="80" step="1" value="36"></div>
-      </div>
-      <div class="buttons">
-        <button class="primary" id="hhPulse">Give it a jolt</button>
-        <button id="hhPause">Pause</button>
-        <button id="hhReset">Reset</button>
-      </div>
-    </figure>
+    </div>
   </section>
 
-  <!-- Izhikevich types -->
-  <section id="iz">
-    <div class="copy">
-      <h2>Different cells, different rhythms</h2>
-      <p>Real neurons don't all fire the same way. Eugene Izhikevich found a two-equation model that can imitate many cell types just by changing four numbers.</p>
-      <p>Pick a cell type. The current switches on partway through, so you can see how each one reacts.</p>
-      <p class="try">Compare how regular spiking slows down over time while fast spiking never tires.</p>
+  <section aria-labelledby="pol-h">
+    <div class="section-head">
+      <h2 id="pol-h">The optimal strategy for each student</h2>
+      <p>Value iteration finds the best action in every one of the 45 states. Each grid shows mastery (rows) against fatigue (columns) at one attention level. Dashed cells are states where the three students' best actions differ.</p>
     </div>
-    <figure>
-      <div class="scope">
-        <canvas id="izV" class="c-main" role="img" aria-label="Membrane voltage of the selected Izhikevich neuron type"></canvas>
-        <canvas id="izI" class="c-strip" role="img" aria-label="Input current turning on"></canvas>
-        <div class="legend"><span><span class="swatch" style="background:var(--dim)"></span>Input current</span></div>
-      </div>
-      <div class="buttons" id="izTypes" role="group" aria-label="Neuron type">
-        <button data-type="RS" aria-pressed="true">Regular spiking</button>
-        <button data-type="IB" aria-pressed="false">Intrinsically bursting</button>
-        <button data-type="CH" aria-pressed="false">Chattering</button>
-        <button data-type="FS" aria-pressed="false">Fast spiking</button>
-      </div>
-      <p class="type-note" id="izNote"></p>
-      <div class="controls">
-        <div class="control"><label for="izCur">Input current <output id="izCuro">10</output></label><input id="izCur" type="range" min="0" max="20" step="0.5" value="10"></div>
-      </div>
-      <div class="buttons">
-        <button class="primary" id="izReplay">Replay</button>
-        <button id="izPause">Pause</button>
-      </div>
-    </figure>
-  </section>
-
-  <!-- Network -->
-  <section id="net">
-    <div class="copy">
-      <h2>A thousand neurons talking</h2>
-      <p>Here are 800 excitatory cells, which make their neighbors more likely to fire, and 200 inhibitory cells, which calm them down. Each one also gets random input, like background chatter from the rest of the brain.</p>
-      <p>Every dot is one spike. Each row is a cell, and time runs left to right. The vertical stripes are groups of cells firing together, rhythms like the alpha and gamma waves measured in real brains.</p>
-      <p class="try">Turn the connections down to zero and watch the rhythm dissolve into scattered noise.</p>
-    </div>
-    <figure>
-      <div class="scope">
-        <canvas id="netR" class="c-raster" role="img" aria-label="Raster plot of spikes from 1000 simulated neurons over the last second"></canvas>
-        <canvas id="netP" class="c-pop" role="img" aria-label="Total number of spikes across the network over time"></canvas>
+    <div class="panel">
+      <div class="row" style="justify-content: space-between;">
+        <div class="tabs" role="group" aria-label="Attention level">
+          <button class="tab" data-att="2" aria-pressed="true">Attention 2 (focused)</button>
+          <button class="tab" data-att="1" aria-pressed="false">Attention 1</button>
+          <button class="tab" data-att="0" aria-pressed="false">Attention 0 (distracted)</button>
+        </div>
         <div class="legend">
-          <span><span class="dot" style="background:var(--hema)"></span>Excitatory cells</span>
-          <span><span class="dot" style="background:var(--eosin)"></span>Inhibitory cells</span>
-          <span><span class="swatch" style="background:var(--ink)"></span>Whole-network activity</span>
+          <span><span class="chip a0">Rev</span>Review</span>
+          <span><span class="chip a1">Rcl</span>Recall</span>
+          <span><span class="chip a2">Brk</span>Break</span>
+          <span><span class="diff-key"></span>Students differ</span>
         </div>
       </div>
-      <div class="readout">
-        <span>Average firing rate: <strong id="netRate">0</strong> spikes per second</span>
-        <span>Simulated time: <strong id="netTime">0.0</strong> s</span>
+      <div class="grids" id="grids"></div>
+      <p class="finding" id="share-note"></p>
+    </div>
+  </section>
+
+  <section aria-labelledby="cmp-h">
+    <div class="section-head">
+      <h2 id="cmp-h">How the tutors compare</h2>
+      <p id="cmp-sub">Averages over 2,000 simulated 30-step sessions for the selected student.</p>
+    </div>
+    <div class="panel compare" id="compare"></div>
+  </section>
+
+  <section aria-labelledby="tr-h">
+    <div class="section-head">
+      <h2 id="tr-h">Does one student's strategy work for another?</h2>
+      <p>Each cell takes the optimal policy for one student and uses it on another. The numbers are exact expected discounted values from the start of a session, computed by policy evaluation, so there is no simulation noise.</p>
+    </div>
+    <div class="panel">
+      <div class="transfer-wrap"><table class="transfer" id="transfer"></table></div>
+      <p class="finding" id="transfer-note"></p>
+    </div>
+  </section>
+
+  <section aria-labelledby="train-h">
+    <div class="section-head">
+      <h2 id="train-h">Training the Q-learning tutor</h2>
+      <p>Q-learning never sees the transition probabilities. It learns from 20,000 practice sessions, live in your browser, and should end up level with value iteration.</p>
+    </div>
+    <div class="panel">
+      <div class="chart-box"><canvas id="chart" role="img" aria-label="Q-learning session reward over training compared with value iteration and the simple rule"></canvas></div>
+      <div class="row" style="justify-content: space-between;">
+        <div class="legend line-key">
+          <span style="--c: var(--good)">Q-learning tutor</span>
+          <span class="dash" style="--c: var(--wine)">Value iteration</span>
+          <span class="dot" style="--c: var(--muted)">Simple rule</span>
+        </div>
+        <div class="row">
+          <span class="train-status" id="train-status">Starting…</span>
+          <button class="ghost" id="retrain">Train again</button>
+        </div>
       </div>
-      <div class="controls">
-        <div class="control"><label for="netC">Connection strength <output id="netCo">1.0</output></label><input id="netC" type="range" min="0" max="2" step="0.05" value="1"></div>
-        <div class="control"><label for="netN">Background noise <output id="netNo">1.0</output></label><input id="netN" type="range" min="0" max="2" step="0.05" value="1"></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="how-h">
+    <div class="section-head"><h2 id="how-h">How it works</h2></div>
+    <div class="notes">
+      <div>
+        <h3>The MDP</h3>
+        <p>The state is mastery (0 to 4), fatigue (0 to 2) and attention (0 to 2): 45 states. The actions are review, active recall and break. The reward is mastery gained, minus 0.05 per fatigue level and 0.05 per step of study time, discounted with γ = 0.95.</p>
       </div>
-      <div class="buttons">
-        <button id="netPause">Pause</button>
-        <button id="netReset">Rewire network</button>
+      <div>
+        <h3>The three students</h3>
+        <p>All three share the same states, actions and rewards. They differ only in transition probabilities. B's attention jumps up or down at random whatever the tutor does. C's fatigue rises faster and recovers more slowly.</p>
       </div>
-    </figure>
+      <div>
+        <h3>Value iteration</h3>
+        <p>With the transition probabilities known, the Bellman update is repeated until values change by less than 10⁻⁸, about 300 sweeps. The greedy policy is optimal for each student.</p>
+      </div>
+      <div>
+        <h3>Q-learning</h3>
+        <p>Tabular Q-learning with epsilon-greedy exploration, a learning rate that decays per state and action, and random starting states so all 45 states are visited.</p>
+      </div>
+      <div>
+        <h3>What this does not show</h3>
+        <p>The simulator is a simplified model with hand-set parameters. It is not a validated model of human cognition, attention or ADHD, and the profiles are not diagnoses. Showing that real students benefit would need a user study.</p>
+      </div>
+    </div>
   </section>
 
   <footer>
-    <p>Built by <a href="https://sukiraharris.github.io/Personal-Website/">Sukira Harris</a>. Models: Hodgkin &amp; Huxley (1952), Izhikevich (2003). Vanilla JavaScript and canvas, no libraries.</p>
+    <span>MemoryLab · CS 4100 final project, Northeastern University, Fall 2026</span>
+    <a href="https://github.com/sukiraharris/MemoryLab" target="_blank" rel="noopener">Code on GitHub</a>
   </footer>
 </div>
 
 <script>
-(() => {
-  const root = getComputedStyle(document.documentElement);
-  const C = {
-    ink: root.getPropertyValue('--ink').trim(),
-    dim: root.getPropertyValue('--dim').trim(),
-    rule: root.getPropertyValue('--rule').trim(),
-    hema: root.getPropertyValue('--hema').trim(),
-    eosin: root.getPropertyValue('--eosin').trim(),
-    teal: root.getPropertyValue('--teal').trim(),
-  };
-  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+/* CORE:START: the same model as environment.py, value_iteration.py, baselines.py and q_learning.py */
+const NM = 5, NF = 3, NA = 3, NS = 45, H = 30, GAMMA = 0.95;
+const REVIEW = 0, RECALL = 1, BREAK = 2, ACTIONS = [0, 1, 2];
+const ATT = [0.60, 0.85, 1.00], FAT = [1.00, 0.80, 0.55];
+const W = { gain: 1.0, fatigue: 0.05, time: 0.05 };
+const BASE = { pr: 0.18, pq: 0.25, rz: 0.30, forget: 0.04, fr: 0.25, fq: 0.40, rec: 0.50,
+               adrop: 0.15, tdrop: 0.20, arest: 0.40, swing: 0.0 };
+const PROFILES = {
+  A: { label: "Stable attention", p: { ...BASE } },
+  B: { label: "Fluctuating attention", p: { ...BASE, adrop: 0.25, swing: 0.35 } },
+  C: { label: "Fatigues quickly", p: { ...BASE, fr: 0.50, fq: 0.70, rec: 0.40 } },
+};
+const idx = (m, f, a) => (m * NF + f) * NA + a;
+const STATES = [];
+for (let m = 0; m < NM; m++) for (let f = 0; f < NF; f++) for (let a = 0; a < NA; a++) STATES.push([m, f, a]);
+const START = idx(0, 0, 2);
 
-  // ---------- Canvas helpers ----------
-  class Plot {
-    constructor(el, pad = { l: 40, r: 8, t: 8, b: 22 }) {
-      this.el = el; this.pad = pad; this.resize();
-      new ResizeObserver(() => this.resize()).observe(el);
-    }
-    resize() {
-      const dpr = window.devicePixelRatio || 1;
-      const r = this.el.getBoundingClientRect();
-      this.w = r.width; this.h = r.height;
-      this.el.width = Math.max(1, Math.round(r.width * dpr));
-      this.el.height = Math.max(1, Math.round(r.height * dpr));
-      this.ctx = this.el.getContext('2d');
-      this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    }
-    get x0() { return this.pad.l; }
-    get y0() { return this.pad.t; }
-    get pw() { return this.w - this.pad.l - this.pad.r; }
-    get ph() { return this.h - this.pad.t - this.pad.b; }
-    y(v, lo, hi) { return this.y0 + (1 - (v - lo) / (hi - lo)) * this.ph; }
-  }
+function two(p, up, stay) { return [[p, up], [1 - p, stay]].filter(x => x[0] > 0); }
 
-  function axes(p, lo, hi, ticks, unit, windowMs, barMs) {
-    const g = p.ctx;
-    g.clearRect(0, 0, p.w, p.h);
-    g.font = '11px "Public Sans", system-ui, sans-serif';
-    g.textBaseline = 'middle'; g.textAlign = 'right';
-    g.lineWidth = 1;
-    for (const t of ticks) {
-      const y = Math.round(p.y(t, lo, hi)) + 0.5;
-      g.strokeStyle = C.rule;
-      g.beginPath(); g.moveTo(p.x0, y); g.lineTo(p.x0 + p.pw, y); g.stroke();
-      g.fillStyle = C.dim; g.fillText(String(t), p.x0 - 6, y);
-    }
-    if (unit) { g.textAlign = 'left'; g.fillText(unit, 2, p.y0 + 4); }
-    if (barMs && p.pad.b > 12) {
-      const len = (barMs / windowMs) * p.pw;
-      const xe = p.x0 + p.pw, yb = p.h - 8;
-      g.strokeStyle = C.ink; g.lineWidth = 2;
-      g.beginPath(); g.moveTo(xe - len, yb); g.lineTo(xe, yb); g.stroke();
-      g.fillStyle = C.dim; g.textAlign = 'right';
-      g.fillText(barMs + ' ms', xe - len - 6, yb);
+function transition(p, m, f, a, act) {
+  let gain = 0;
+  if (act === REVIEW) gain = p.pr * ATT[a] * FAT[f];
+  else if (act === RECALL) { gain = p.pq * ATT[a] * ATT[a] * FAT[f]; if (m === 0) gain *= p.rz; }
+  if (m === 4) gain = 0;
+  const loss = (1 - gain) * (m > 0 ? p.forget : 0);
+  const mastery = [[gain, m + 1], [loss, m - 1], [1 - gain - loss, m]].filter(x => x[0] > 0);
+
+  let fatigue;
+  if (act === BREAK) fatigue = two(f > 0 ? p.rec : 0, f - 1, f);
+  else fatigue = two(f < 2 ? (act === REVIEW ? p.fr : p.fq) : 0, f + 1, f);
+
+  let after;
+  if (act === BREAK) after = two(a < 2 ? p.arest : 0, a + 1, a);
+  else after = two(a > 0 ? Math.min(p.adrop + (f === 2 ? p.tdrop : 0), 1) : 0, a - 1, a);
+  const att = new Map();
+  for (const [q, a1] of after) {
+    const s = p.swing;
+    for (const [q2, a2] of [[1 - s, a1], [s / 2, Math.max(a1 - 1, 0)], [s / 2, Math.min(a1 + 1, 2)]]) {
+      if (q * q2 > 0) att.set(a2, (att.get(a2) || 0) + q * q2);
     }
   }
+  const out = [];
+  for (const [qm, m2] of mastery) for (const [qf, f2] of fatigue) for (const [a2, qa] of att) out.push([qm * qf * qa, m2, f2, a2]);
+  return out;
+}
 
-  function line(p, buf, head, lo, hi, color, width) {
-    const g = p.ctx, n = buf.length;
-    g.strokeStyle = color; g.lineWidth = width; g.lineJoin = 'round';
-    g.beginPath();
-    for (let k = 0; k < n; k++) {
-      const v = buf[(head + k) % n];
-      const x = p.x0 + (k / (n - 1)) * p.pw;
-      const y = p.y(Math.max(lo, Math.min(hi, v)), lo, hi);
-      if (k === 0) g.moveTo(x, y); else g.lineTo(x, y);
-    }
-    g.stroke();
-  }
-
-  function watchVisible(el, state) {
-    state.visible = true;
-    new IntersectionObserver(es => { state.visible = es[0].isIntersecting; }).observe(el);
-  }
-
-  function bindSlider(id, fmt, onInput) {
-    const input = document.getElementById(id), out = document.getElementById(id + 'o');
-    const update = () => { out.textContent = fmt(+input.value); onInput(+input.value); };
-    input.addEventListener('input', update); update();
-  }
-
-  function pauseButton(id, state) {
-    const b = document.getElementById(id);
-    const sync = () => { b.textContent = state.running ? 'Pause' : 'Play'; };
-    b.addEventListener('click', () => { state.running = !state.running; sync(); });
-    sync();
-    return sync;
-  }
-
-  // ---------- 1. Hodgkin-Huxley ----------
-  const HH = { gNa: 120, gK: 36, gL: 0.3, ENa: 50, EK: -77, EL: -54.387, I: 10, running: !reduceMotion };
-  const HH_WIN = 200, HH_SAMPLE = 0.2, HH_DT = 0.01, HH_N = HH_WIN / HH_SAMPLE;
-  const hhBuf = { V: new Float32Array(HH_N), m: new Float32Array(HH_N), h: new Float32Array(HH_N), n: new Float32Array(HH_N), head: 0 };
-
-  function rates(V) {
-    const x1 = V + 40, x2 = V + 55;
-    return [
-      Math.abs(x1) < 1e-6 ? 1 : 0.1 * x1 / (1 - Math.exp(-x1 / 10)),
-      4 * Math.exp(-(V + 65) / 18),
-      0.07 * Math.exp(-(V + 65) / 20),
-      1 / (1 + Math.exp(-(V + 35) / 10)),
-      Math.abs(x2) < 1e-6 ? 0.1 : 0.01 * x2 / (1 - Math.exp(-x2 / 10)),
-      0.125 * Math.exp(-(V + 65) / 80),
-    ];
-  }
-
-  function hhReset() {
-    const V = -65, [am, bm, ah, bh, an, bn] = rates(V);
-    Object.assign(HH, { V, m: am / (am + bm), h: ah / (ah + bh), n: an / (an + bn), t: 0, pulse: 0, spikes: [], sub: 0 });
-    for (const k of ['V', 'm', 'h', 'n']) hhBuf[k].fill(k === 'V' ? V : HH[k]);
-    hhBuf.head = 0;
-  }
-
-  function hhStep() {
-    const { V, m, h, n } = HH;
-    const [am, bm, ah, bh, an, bn] = rates(V);
-    const Iext = HH.I + (HH.pulse > 0 ? 20 : 0);
-    const INa = HH.gNa * m * m * m * h * (V - HH.ENa);
-    const IK = HH.gK * n * n * n * n * (V - HH.EK);
-    const IL = HH.gL * (V - HH.EL);
-    HH.V = V + HH_DT * (Iext - INa - IK - IL);
-    HH.m = m + HH_DT * (am * (1 - m) - bm * m);
-    HH.h = h + HH_DT * (ah * (1 - h) - bh * h);
-    HH.n = n + HH_DT * (an * (1 - n) - bn * n);
-    if (V < 0 && HH.V >= 0) HH.spikes.push(HH.t);
-    HH.t += HH_DT;
-    if (HH.pulse > 0) HH.pulse -= HH_DT;
-    if (++HH.sub >= HH_SAMPLE / HH_DT) {
-      HH.sub = 0;
-      const i = hhBuf.head;
-      hhBuf.V[i] = HH.V; hhBuf.m[i] = HH.m; hhBuf.h[i] = HH.h; hhBuf.n[i] = HH.n;
-      hhBuf.head = (i + 1) % HH_N;
-    }
-  }
-
-  const hhV = new Plot(document.getElementById('hhV'));
-  const hhG = new Plot(document.getElementById('hhG'), { l: 40, r: 8, t: 6, b: 6 });
-  const hhRate = document.getElementById('hhRate'), hhVolt = document.getElementById('hhVolt');
-
-  function hhFrame() {
-    if (HH.running && HH.visible) {
-      for (let s = 0; s < 80; s++) hhStep(); // 0.8 ms per frame
-      while (HH.spikes.length && HH.spikes[0] < HH.t - 1000) HH.spikes.shift();
-    }
-    axes(hhV, -80, 50, [-80, -40, 0, 40], 'mV', HH_WIN, 20);
-    line(hhV, hhBuf.V, hhBuf.head, -80, 50, C.hema, 2);
-    axes(hhG, 0, 1, [0, 1], '', HH_WIN, 0);
-    line(hhG, hhBuf.m, hhBuf.head, 0, 1, C.hema, 1.5);
-    line(hhG, hhBuf.h, hhBuf.head, 0, 1, C.eosin, 1.5);
-    line(hhG, hhBuf.n, hhBuf.head, 0, 1, C.teal, 1.5);
-    const window = Math.min(1000, HH.t);
-    hhRate.textContent = window > 50 ? Math.round(HH.spikes.length * 1000 / window) : 0;
-    hhVolt.textContent = Math.round(HH.V);
-  }
-
-  hhReset();
-  watchVisible(document.getElementById('hh'), HH);
-  bindSlider('hhI', v => v.toFixed(1), v => HH.I = v);
-  bindSlider('hhNa', v => v, v => HH.gNa = v);
-  bindSlider('hhK', v => v, v => HH.gK = v);
-  const hhSync = pauseButton('hhPause', HH);
-  document.getElementById('hhPulse').addEventListener('click', () => { HH.pulse = 1; if (!HH.running) { HH.running = true; hhSync(); } });
-  document.getElementById('hhReset').addEventListener('click', () => {
-    hhReset();
-    for (const [id, v] of [['hhI', 10], ['hhNa', 120], ['hhK', 36]]) {
-      const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('input'));
+function buildMDP(p) {
+  const P = new Float64Array(NS * 3 * NS), R = new Float64Array(NS * 3 * NS);
+  STATES.forEach(([m, f, a], i) => {
+    for (const act of ACTIONS) for (const [q, m2, f2, a2] of transition(p, m, f, a, act)) {
+      const j = idx(m2, f2, a2), k = (i * 3 + act) * NS + j;
+      P[k] += q;
+      R[k] = W.gain * (m2 - m) - W.fatigue * f2 - W.time;
     }
   });
+  const cum = new Float64Array(P.length);
+  for (let r = 0; r < NS * 3; r++) { let c = 0; for (let j = 0; j < NS; j++) { c += P[r * NS + j]; cum[r * NS + j] = c; } cum[r * NS + NS - 1] = 1; }
+  const ER = new Float64Array(NS * 3);
+  for (let r = 0; r < NS * 3; r++) { let e = 0; for (let j = 0; j < NS; j++) e += P[r * NS + j] * R[r * NS + j]; ER[r] = e; }
+  return { P, R, cum, ER };
+}
 
-  // ---------- 2. Izhikevich cell types ----------
-  const TYPES = {
-    RS: { a: 0.02, b: 0.2, c: -65, d: 8, note: 'The most common cell in the cortex. It fires steadily, then slows down as it adapts to the input.' },
-    IB: { a: 0.02, b: 0.2, c: -55, d: 4, note: 'Opens with a rapid burst of spikes, then settles into single spikes.' },
-    CH: { a: 0.02, b: 0.2, c: -50, d: 2, note: 'Fires tight bursts again and again. These cells help drive fast brain rhythms.' },
-    FS: { a: 0.1, b: 0.2, c: -65, d: 2, note: 'Inhibitory cells that fire very fast and never slow down. They keep the rest of the network in check.' },
+function valueIteration(mdp, gamma = GAMMA, theta = 1e-8) {
+  let V = new Float64Array(NS), sweeps = 0;
+  const Q = new Float64Array(NS * 3), pol = new Int8Array(NS);
+  while (true) {
+    sweeps++;
+    let delta = 0;
+    const Vn = new Float64Array(NS);
+    for (let i = 0; i < NS; i++) {
+      let best = -Infinity;
+      for (const act of ACTIONS) {
+        const r = i * 3 + act; let q = mdp.ER[r];
+        for (let j = 0; j < NS; j++) q += gamma * mdp.P[r * NS + j] * V[j];
+        Q[r] = q; if (q > best) { best = q; pol[i] = act; }
+      }
+      Vn[i] = best; delta = Math.max(delta, Math.abs(best - V[i]));
+    }
+    V = Vn;
+    if (delta < theta || sweeps > 10000) break;
+  }
+  return { V, Q, pol, sweeps };
+}
+
+/* Exact value of a fixed policy: solve (I - gamma P_pi) V = R_pi by Gaussian elimination. */
+function policyEvaluation(mdp, pol, gamma = GAMMA) {
+  const A = [], b = [];
+  for (let i = 0; i < NS; i++) {
+    const r = i * 3 + pol[i], row = new Float64Array(NS);
+    for (let j = 0; j < NS; j++) row[j] = (i === j ? 1 : 0) - gamma * mdp.P[r * NS + j];
+    A.push(row); b.push(mdp.ER[r]);
+  }
+  for (let c = 0; c < NS; c++) {
+    let piv = c;
+    for (let r = c + 1; r < NS; r++) if (Math.abs(A[r][c]) > Math.abs(A[piv][c])) piv = r;
+    [A[c], A[piv]] = [A[piv], A[c]]; [b[c], b[piv]] = [b[piv], b[c]];
+    for (let r = c + 1; r < NS; r++) {
+      const k = A[r][c] / A[c][c]; if (!k) continue;
+      for (let j = c; j < NS; j++) A[r][j] -= k * A[c][j];
+      b[r] -= k * b[c];
+    }
+  }
+  const V = new Float64Array(NS);
+  for (let r = NS - 1; r >= 0; r--) { let s = b[r]; for (let j = r + 1; j < NS; j++) s -= A[r][j] * V[j]; V[r] = s / A[r][r]; }
+  return V;
+}
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-  const IZ = { I: 10, running: !reduceMotion, type: 'RS' };
-  const IZ_DT = 0.25, IZ_WIN = 400, IZ_N = IZ_WIN / IZ_DT, IZ_ONSET = 50;
-  const izBuf = { v: new Float32Array(IZ_N), i: new Float32Array(IZ_N), head: 0 };
+}
 
-  function izReset() {
-    const p = TYPES[IZ.type];
-    Object.assign(IZ, p, { v: -65, u: p.b * -65, t: 0 });
-    izBuf.v.fill(-65); izBuf.i.fill(0); izBuf.head = 0;
-    document.getElementById('izNote').textContent = p.note;
-  }
+function sample(mdp, s, act, rng) {
+  const base = (s * 3 + act) * NS, u = rng();
+  for (let j = 0; j < NS; j++) if (u < mdp.cum[base + j]) return j;
+  return NS - 1;
+}
 
-  function izStep() {
-    const I = IZ.t >= IZ_ONSET ? IZ.I : 0;
-    const v = IZ.v;
-    IZ.v = v + IZ_DT * (0.04 * v * v + 5 * v + 140 - IZ.u + I);
-    IZ.u += IZ_DT * IZ.a * (IZ.b * IZ.v - IZ.u);
-    let rec = IZ.v;
-    if (IZ.v >= 30) { rec = 30; IZ.v = IZ.c; IZ.u += IZ.d; }
-    const k = izBuf.head;
-    izBuf.v[k] = rec; izBuf.i[k] = I; izBuf.head = (k + 1) % IZ_N;
-    IZ.t += IZ_DT;
-  }
+const FIXED = [REVIEW, RECALL, RECALL, BREAK];
+const policies = {
+  rule: s => { const [m, f, a] = STATES[s]; if (f === 2 || a === 0) return BREAK; return (m > 0 && a === 2) ? RECALL : REVIEW; },
+  fixed: (s, t) => FIXED[t % 4],
+  random: (s, t, rng) => Math.floor(rng() * 3),
+};
+const tablePolicy = pol => s => pol[s];
 
-  const izV = new Plot(document.getElementById('izV'));
-  const izI = new Plot(document.getElementById('izI'), { l: 40, r: 8, t: 4, b: 4 });
-
-  function izFrame() {
-    if (IZ.running && IZ.visible) for (let s = 0; s < 8; s++) izStep(); // 2 ms per frame
-    axes(izV, -85, 35, [-80, -40, 0, 30], 'mV', IZ_WIN, 50);
-    line(izV, izBuf.v, izBuf.head, -85, 35, C.hema, 1.8);
-    izI.ctx.clearRect(0, 0, izI.w, izI.h);
-    line(izI, izBuf.i, izBuf.head, -1, 21, C.dim, 1.5);
-  }
-
-  izReset();
-  watchVisible(document.getElementById('iz'), IZ);
-  bindSlider('izCur', v => v.toFixed(1), v => IZ.I = v);
-  const izSync = pauseButton('izPause', IZ);
-  document.querySelectorAll('#izTypes button').forEach(b => b.addEventListener('click', () => {
-    document.querySelectorAll('#izTypes button').forEach(o => o.setAttribute('aria-pressed', String(o === b)));
-    IZ.type = b.dataset.type; izReset();
-    if (!IZ.running) { IZ.running = true; izSync(); }
-  }));
-  document.getElementById('izReplay').addEventListener('click', () => { izReset(); if (!IZ.running) { IZ.running = true; izSync(); } });
-
-  // ---------- 3. Network (Izhikevich 2003) ----------
-  const N = 1000, NE = 800, NET_WIN = 1000;
-  const NET = { coupling: 1, noise: 1, running: !reduceMotion };
-  const a = new Float32Array(N), b = new Float32Array(N), c = new Float32Array(N), d = new Float32Array(N);
-  const v = new Float32Array(N), u = new Float32Array(N), I = new Float32Array(N);
-  const S = new Float32Array(N * N); // column-major: S[j*N + i] = weight from j to i
-  const popBuf = new Float32Array(NET_WIN);
-  let spikeT = [], spikeI = [], spikeStart = 0, popHead = 0;
-
-  function randn() {
-    let x = 0, y = 0;
-    while (x === 0) x = Math.random();
-    while (y === 0) y = Math.random();
-    return Math.sqrt(-2 * Math.log(x)) * Math.cos(2 * Math.PI * y);
-  }
-
-  function netReset() {
-    for (let i = 0; i < N; i++) {
-      const r = Math.random();
-      if (i < NE) { a[i] = 0.02; b[i] = 0.2; c[i] = -65 + 15 * r * r; d[i] = 8 - 6 * r * r; }
-      else { a[i] = 0.02 + 0.08 * r; b[i] = 0.25 - 0.05 * r; c[i] = -65; d[i] = 2; }
-      v[i] = -65; u[i] = b[i] * -65;
+function evaluate(mdp, policy, n = 2000, seed = 1) {
+  const rng = mulberry32(seed);
+  let rew = 0, mast = 0, fat = 0;
+  for (let k = 0; k < n; k++) {
+    let s = START, total = 0, fsum = 0;
+    for (let t = 0; t < H; t++) {
+      const act = policy(s, t, rng), s2 = sample(mdp, s, act, rng);
+      total += mdp.R[(s * 3 + act) * NS + s2]; fsum += STATES[s2][1]; s = s2;
     }
-    for (let j = 0; j < N; j++) {
-      const base = j * N, exc = j < NE;
-      for (let i = 0; i < N; i++) S[base + i] = exc ? 0.5 * Math.random() : -Math.random();
-    }
-    spikeT = []; spikeI = []; spikeStart = 0; popBuf.fill(0); popHead = 0; NET.t = 0;
+    rew += total; mast += STATES[s][0]; fat += fsum / H;
   }
+  return { reward: rew / n, mastery: mast / n, fatigue: fat / n };
+}
 
-  const fired = new Int32Array(N);
-  function netStep() { // 1 ms
-    let nf = 0;
-    for (let i = 0; i < N; i++) {
-      I[i] = (i < NE ? 5 : 2) * randn() * NET.noise;
-      if (v[i] >= 30) {
-        fired[nf++] = i; v[i] = c[i]; u[i] += d[i];
-        spikeT.push(NET.t); spikeI.push(i);
+class QLearner {
+  constructor(mdp, seed = 7) { this.mdp = mdp; this.rng = mulberry32(seed); this.Q = new Float64Array(NS * 3); this.N = new Float64Array(NS * 3); this.episodes = 0; }
+  greedy(s) {
+    const q = this.Q, b = s * 3, mx = Math.max(q[b], q[b + 1], q[b + 2]);
+    const ties = [0, 1, 2].filter(a => q[b + a] === mx);
+    return ties.length === 1 ? ties[0] : ties[Math.floor(this.rng() * ties.length)];
+  }
+  policy() { const pol = new Int8Array(NS); for (let s = 0; s < NS; s++) { const b = s * 3; let best = 0; for (let a = 1; a < 3; a++) if (this.Q[b + a] > this.Q[b + best]) best = a; pol[s] = best; } return pol; }
+  episode(eps) {
+    let s = Math.floor(this.rng() * NS);                       // exploring start
+    for (let t = 0; t < H; t++) {
+      const act = this.rng() < eps ? Math.floor(this.rng() * 3) : this.greedy(s);
+      const s2 = sample(this.mdp, s, act, this.rng);
+      const r = this.mdp.R[(s * 3 + act) * NS + s2], k = s * 3 + act;
+      const target = r + GAMMA * Math.max(this.Q[s2 * 3], this.Q[s2 * 3 + 1], this.Q[s2 * 3 + 2]);
+      this.N[k] += 1;
+      this.Q[k] += Math.pow(this.N[k], -0.6) * (target - this.Q[k]);
+      s = s2;
+    }
+    this.episodes++;
+  }
+}
+/* CORE:END */
+
+/* ---------- Precompute everything that doesn't depend on the viewer ---------- */
+const NAMES = Object.keys(PROFILES);
+const model = {};
+for (const n of NAMES) {
+  const mdp = buildMDP(PROFILES[n].p), vi = valueIteration(mdp);
+  model[n] = { mdp, vi, q: null, curve: [], qEval: null, evals: null };
+}
+const transfer = {};
+for (const dst of NAMES) {
+  transfer[dst] = {};
+  for (const src of NAMES) transfer[dst][src] = policyEvaluation(model[dst].mdp, model[src].vi.pol)[START];
+}
+
+/* ---------- UI helpers ---------- */
+const $ = id => document.getElementById(id);
+const ACT_NAME = ["Review", "Recall", "Break"], ACT_SHORT = ["Rev", "Rcl", "Brk"];
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const TUTOR_NAME = { opt: "Optimal tutor", q: "Q-learning tutor", rule: "Simple rule", fixed: "Fixed schedule", random: "Random" };
+let current = "A", session = null, autoTimer = null, sessionSeed = 11, trainToken = 0, attView = 2;
+
+function evalsFor(n) {
+  const M = model[n];
+  if (!M.evals) {
+    M.evals = {
+      opt: evaluate(M.mdp, tablePolicy(M.vi.pol)),
+      rule: evaluate(M.mdp, policies.rule),
+      fixed: evaluate(M.mdp, policies.fixed),
+      random: evaluate(M.mdp, policies.random),
+    };
+  }
+  return M.evals;
+}
+
+/* ---------- Session ---------- */
+function newSession() {
+  stopAuto();
+  session = { s: START, t: 0, total: 0, rng: mulberry32(1000 + sessionSeed++) };
+  $("log").innerHTML = ""; $("empty-log").hidden = false;
+  $("sum-title").textContent = "Make your first move";
+  $("sum-text").textContent = "Review works at any level. Recall teaches faster, but only once the student knows something and is paying attention. Fatigue and low attention slow learning, and breaks restore both.";
+  renderStatus();
+}
+
+function doAction(act) {
+  if (session.t >= H) return;
+  const M = model[current].mdp, [m] = STATES[session.s];
+  const s2 = sample(M, session.s, act, session.rng);
+  const r = M.R[(session.s * 3 + act) * NS + s2];
+  session.s = s2; session.t++; session.total += r;
+  const [m2, f2, a2] = STATES[s2];
+  $("empty-log").hidden = true;
+  const tr = document.createElement("tr");
+  const dm = m2 > m ? ' <span class="up">▲</span>' : m2 < m ? ' <span class="down">▼</span>' : "";
+  tr.innerHTML = `<td class="num">${session.t}</td><td><span class="chip a${act}">${ACT_NAME[act]}</span></td>` +
+    `<td class="num">${m2}${dm}</td><td class="num">${f2}</td><td class="num">${a2}</td><td class="num">${r >= 0 ? "+" : ""}${r.toFixed(2)}</td>`;
+  $("log").appendChild(tr);
+  const wrap = tr.closest(".log-wrap"); wrap.scrollTop = wrap.scrollHeight;
+  renderStatus();
+  if (session.t >= H) finish();
+}
+
+function pips(el, val, max) { $(el).innerHTML = Array.from({ length: max }, (_, i) => `<span class="pip ${i < val ? "on" : ""}"></span>`).join(""); }
+function renderStatus() {
+  const [m, f, a] = STATES[session.s];
+  pips("pip-m", m, 4); pips("pip-f", f, 2); pips("pip-a", a, 2);
+  $("val-m").textContent = `${m} / 4`;
+  $("val-f").textContent = ["fresh", "tiring", "tired"][f];
+  $("val-a").textContent = ["low", "medium", "high"][a];
+  $("step").textContent = `${session.t} / ${H}`;
+  $("score").textContent = session.total.toFixed(2);
+  for (const act of ACTIONS) $("act-" + act).disabled = session.t >= H || autoTimer !== null;
+  $("auto").textContent = autoTimer ? "Stop" : "Watch";
+}
+
+function finish() {
+  stopAuto();
+  const e = evalsFor(current), [m] = STATES[session.s];
+  $("sum-title").textContent = `Session score ${session.total.toFixed(2)}`;
+  $("sum-text").textContent = `The student finished at mastery ${m} of 4. On student ${current}, the optimal tutor averages ${e.opt.reward.toFixed(2)} and the fixed schedule averages ${e.fixed.reward.toFixed(2)}. A single session is noisy, so one score can land well above or below these averages.`;
+  renderStatus();
+}
+
+function stopAuto() { if (autoTimer) { clearInterval(autoTimer); autoTimer = null; } }
+function toggleAuto() {
+  if (autoTimer) { stopAuto(); renderStatus(); return; }
+  const kind = $("tutor").value, M = model[current];
+  let pol;
+  if (kind === "opt") pol = tablePolicy(M.vi.pol);
+  else if (kind === "q") {
+    if (!M.q) { $("sum-title").textContent = "The Q-learning tutor is still training"; $("sum-text").textContent = "Give it a few seconds, or pick another tutor."; return; }
+    pol = tablePolicy(M.q.policy());
+  } else pol = policies[kind];
+  newSession();
+  $("sum-title").textContent = `Watching the ${TUTOR_NAME[kind].toLowerCase()}`;
+  $("sum-text").textContent = `Student ${current}: ${PROFILES[current].label.toLowerCase()}.`;
+  const tick = () => { if (session.t >= H) { stopAuto(); renderStatus(); return; } doAction(pol(session.s, session.t, session.rng)); };
+  if (reduceMotion) { while (session.t < H) tick(); return; }
+  autoTimer = setInterval(tick, 260);
+  renderStatus();
+}
+
+/* ---------- Policy grids ---------- */
+function renderGrids() {
+  const pols = NAMES.map(n => model[n].vi.pol);
+  $("grids").innerHTML = NAMES.map((n, k) => {
+    let cells = "";
+    for (let m = 4; m >= 0; m--) {
+      cells += `<span class="ax">${m}</span>`;
+      for (let f = 0; f < 3; f++) {
+        const s = idx(m, f, attView), act = pols[k][s];
+        const diff = !(pols[0][s] === pols[1][s] && pols[1][s] === pols[2][s]);
+        cells += `<span class="cell a${act}${diff ? " diff" : ""}" title="mastery ${m}, fatigue ${f}, attention ${attView}: ${ACT_NAME[act]}">${ACT_SHORT[act]}</span>`;
       }
     }
-    const k = NET.coupling;
-    if (k > 0) {
-      for (let f = 0; f < nf; f++) {
-        const base = fired[f] * N;
-        for (let i = 0; i < N; i++) I[i] += k * S[base + i];
-      }
+    cells += `<span></span>` + [0, 1, 2].map(f => `<span class="ax">${f}</span>`).join("");
+    return `<div class="grid-block"><h3>${n}: ${PROFILES[n].label}<small>converged in ${model[n].vi.sweeps} sweeps</small></h3>` +
+      `<div class="pgrid">${cells}</div><div class="axis-note"><span>↑ mastery</span><span>fatigue →</span></div></div>`;
+  }).join("");
+  let diffs = 0;
+  for (let s = 0; s < NS; s++) if (!(pols[0][s] === pols[1][s] && pols[1][s] === pols[2][s])) diffs++;
+  const shares = NAMES.map(n => {
+    const M = model[n], counts = [0, 0, 0], rng = mulberry32(3);
+    for (let k = 0; k < 1000; k++) { let s = START; for (let t = 0; t < H; t++) { const a = M.vi.pol[s]; counts[a]++; s = sample(M.mdp, s, a, rng); } }
+    const tot = counts[0] + counts[1] + counts[2];
+    return `${n} reviews ${Math.round(100 * counts[0] / tot)}%, recalls ${Math.round(100 * counts[1] / tot)}% and rests ${Math.round(100 * counts[2] / tot)}%`;
+  });
+  $("share-note").innerHTML = `The best actions differ in <strong>${diffs} of 45 states</strong>. During a session, ${shares.join("; ")} of the time.`;
+}
+
+/* ---------- Comparison ---------- */
+function renderCompare() {
+  const e = evalsFor(current), M = model[current];
+  const rows = [
+    { name: "Optimal tutor", note: "Value iteration", v: e.opt, cls: "best" },
+    { name: "Q-learning tutor", note: M.qEval ? "Learned from practice" : "Training…", v: M.qEval, cls: "learned" },
+    { name: "Simple rule", note: "Rest when tired or distracted", v: e.rule },
+    { name: "Fixed schedule", note: "Review, recall, recall, break", v: e.fixed },
+    { name: "Random", note: "Any action at random", v: e.random },
+  ];
+  const vals = rows.filter(r => r.v).map(r => r.v.reward);
+  const lo = Math.min(0, ...vals) - 0.2, hi = Math.max(0, ...vals) + 0.2;
+  const x = v => ((v - lo) / (hi - lo)) * 100, z = x(0);
+  $("cmp-sub").textContent = `Averages over 2,000 simulated 30-step sessions for student ${current}: ${PROFILES[current].label.toLowerCase()}.`;
+  $("compare").innerHTML = `<div class="cmp-head"><span>Tutor</span><span>Cumulative reward</span><span>Reward</span><span>Mastery</span><span>Fatigue</span></div>` +
+    rows.map(r => {
+      const bar = r.v ? `<div class="cmp-bar ${r.cls || ""}" style="left:${Math.min(z, x(r.v.reward))}%;width:${Math.abs(x(r.v.reward) - z)}%"></div>` : "";
+      return `<div class="cmp-row"><div class="cmp-name">${r.name}<small>${r.note}</small></div>` +
+        `<div class="cmp-track"><div class="cmp-zero" style="left:${z}%"></div>${bar}</div>` +
+        `<div class="cmp-val">${r.v ? r.v.reward.toFixed(2) : "…"}</div>` +
+        `<div class="cmp-extra">${r.v ? r.v.mastery.toFixed(2) : "…"}</div>` +
+        `<div class="cmp-extra">${r.v ? r.v.fatigue.toFixed(2) : "…"}</div></div>`;
+    }).join("");
+}
+
+/* ---------- Transfer ---------- */
+function renderTransfer() {
+  let worst = { pct: 0 };
+  let html = `<thead><tr><th>Policy optimised for ↓ · used on →</th>${NAMES.map(n => `<th>${n}: ${PROFILES[n].label}</th>`).join("")}</tr></thead><tbody>`;
+  for (const src of NAMES) {
+    html += `<tr><td><strong>${src}</strong>: ${PROFILES[src].label}</td>`;
+    for (const dst of NAMES) {
+      const v = transfer[dst][src], own = transfer[dst][dst], pct = 100 * (v - own) / Math.abs(own);
+      if (pct < worst.pct) worst = { pct, src, dst };
+      const shade = Math.min(1, -pct / 50);
+      const bg = src === dst ? "transparent" : `color-mix(in srgb, var(--wine) ${Math.round(shade * 85)}%, transparent)`;
+      const fg = shade > 0.5 ? "var(--panel)" : "var(--ink)";
+      html += `<td><div class="tcell" style="background:${bg};color:${fg}">${v.toFixed(3)}<small>${src === dst ? "own policy" : (pct > -0.05 ? "±0.0%" : pct.toFixed(1) + "%")}</small></div></td>`;
     }
-    for (let i = 0; i < N; i++) {
-      let vi = v[i];
-      vi += 0.5 * (0.04 * vi * vi + 5 * vi + 140 - u[i] + I[i]);
-      vi += 0.5 * (0.04 * vi * vi + 5 * vi + 140 - u[i] + I[i]);
-      v[i] = vi;
-      u[i] += a[i] * (b[i] * vi - u[i]);
-    }
-    popBuf[popHead] = nf; popHead = (popHead + 1) % NET_WIN;
-    NET.t += 1;
+    html += `</tr>`;
   }
+  $("transfer").innerHTML = html + "</tbody>";
+  const b = NAMES.filter(n => n !== "B").map(src => 100 * (transfer.B[src] - transfer.B.B) / Math.abs(transfer.B.B));
+  $("transfer-note").innerHTML = `<strong>Personalisation matters most for student B.</strong> Using A's policy on B loses ${(-b[0]).toFixed(1)}% of B's expected value, and C's policy loses ${(-b[1]).toFixed(1)}%. Students A and C barely notice another student's policy.`;
+}
 
-  const netR = new Plot(document.getElementById('netR'), { l: 40, r: 8, t: 6, b: 6 });
-  const netP = new Plot(document.getElementById('netP'), { l: 40, r: 8, t: 6, b: 22 });
-  const netRate = document.getElementById('netRate'), netTime = document.getElementById('netTime');
-  const smooth = new Float32Array(NET_WIN);
+/* ---------- Q-learning training ---------- */
+const EPISODES = 20000, EVAL_EVERY = 500;
+function startTraining(name, force) {
+  const M = model[name];
+  if (M.q && !force) { drawChart(); return; }
+  const token = ++trainToken;
+  const q = new QLearner(M.mdp, force ? Date.now() % 100000 : 7);
+  M.q = null; M.curve = []; M.qEval = null;
+  renderCompare();
+  const chunk = () => {
+    if (token !== trainToken) return;
+    const end = Math.min(EPISODES, q.episodes + 1000);
+    while (q.episodes < end) {
+      q.episode(Math.max(0.05, 1 - 0.95 * q.episodes / (EPISODES * 0.8)));
+      if (q.episodes % EVAL_EVERY === 0) M.curve.push([q.episodes, evaluate(M.mdp, tablePolicy(q.policy()), 600, 1).reward]);
+    }
+    $("train-status").textContent = `Training on student ${name}… ${q.episodes.toLocaleString()} sessions`;
+    drawChart();
+    if (q.episodes < EPISODES) setTimeout(chunk, 0);
+    else {
+      M.q = q; M.qEval = evaluate(M.mdp, tablePolicy(q.policy()));
+      const pol = q.policy(); let agree = 0;
+      for (let s = 0; s < NS; s++) if (M.vi.Q[s * 3 + pol[s]] >= M.vi.V[s] - 1e-3) agree++;
+      $("train-status").textContent = `Student ${name}: optimal action in ${agree} of 45 states`;
+      if (name === current) renderCompare();
+      drawChart();
+    }
+  };
+  setTimeout(chunk, 20);
+}
 
-  function netFrame() {
-    if (NET.running && NET.visible) {
-      for (let s = 0; s < 3; s++) netStep();
-      const cutoff = NET.t - NET_WIN;
-      while (spikeStart < spikeT.length && spikeT[spikeStart] < cutoff) spikeStart++;
-      if (spikeStart > 20000) { spikeT = spikeT.slice(spikeStart); spikeI = spikeI.slice(spikeStart); spikeStart = 0; }
-    }
-    // raster
-    const g = netR.ctx;
-    g.clearRect(0, 0, netR.w, netR.h);
-    g.font = '11px "Public Sans", system-ui, sans-serif';
-    g.textAlign = 'right'; g.textBaseline = 'middle'; g.fillStyle = C.dim;
-    const yDiv = netR.y0 + (NE / N) * netR.ph;
-    g.fillText('E', netR.x0 - 8, netR.y0 + (NE / N) * netR.ph / 2);
-    g.fillText('I', netR.x0 - 8, yDiv + (netR.ph - (yDiv - netR.y0)) / 2);
-    g.strokeStyle = C.rule; g.lineWidth = 1;
-    g.beginPath(); g.moveTo(netR.x0, Math.round(yDiv) + 0.5); g.lineTo(netR.x0 + netR.pw, Math.round(yDiv) + 0.5); g.stroke();
-    const t0 = NET.t - NET_WIN, sx = netR.pw / NET_WIN, sy = netR.ph / N;
-    const dw = Math.max(1.4, sx * 1.4), dh = Math.max(1.2, sy * 1.2);
-    for (const [lo, hi, col] of [[0, NE, C.hema], [NE, N, C.eosin]]) {
-      g.fillStyle = col;
-      for (let k = spikeStart; k < spikeT.length; k++) {
-        const i = spikeI[k];
-        if (i < lo || i >= hi) continue;
-        g.fillRect(netR.x0 + (spikeT[k] - t0) * sx, netR.y0 + i * sy, dw, dh);
-      }
-    }
-    // population activity (5 ms box smoothing)
-    let total = 0;
-    for (let k = 0; k < NET_WIN; k++) {
-      let s = 0;
-      for (let j = -2; j <= 2; j++) s += popBuf[(popHead + k + j + NET_WIN) % NET_WIN];
-      smooth[k] = s / 5; total += popBuf[k];
-    }
-    axes(netP, 0, 40, [0, 20, 40], '', NET_WIN, 100);
-    line(netP, smooth, 0, 0, 40, C.ink, 1.5);
-    const span = Math.min(NET_WIN, NET.t);
-    netRate.textContent = span > 50 ? (total * 1000 / span / N).toFixed(1) : '0.0';
-    netTime.textContent = (NET.t / 1000).toFixed(1);
+function cssVar(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+function drawChart() {
+  const cv = $("chart"), box = cv.parentElement, dpr = window.devicePixelRatio || 1;
+  const Wd = box.clientWidth, Hd = box.clientHeight; if (!Wd || !Hd) return;
+  cv.width = Wd * dpr; cv.height = Hd * dpr;
+  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, Wd, Hd);
+  const M = model[current], e = evalsFor(current);
+  const muted = cssVar("--muted"), line = cssVar("--line"), wine = cssVar("--wine"), good = cssVar("--good"), font = cssVar("--font-data");
+  const pad = { l: 48, r: 16, t: 14, b: 32 };
+  const ys = [e.opt.reward, e.rule.reward, ...M.curve.map(c => c[1])];
+  const yLo = Math.floor((Math.min(...ys) - 0.2) * 2) / 2, yHi = Math.ceil((Math.max(...ys) + 0.2) * 2) / 2;
+  const X = v => pad.l + (v / EPISODES) * (Wd - pad.l - pad.r);
+  const Y = v => pad.t + (1 - (v - yLo) / (yHi - yLo)) * (Hd - pad.t - pad.b);
+  g.font = `12px ${font}`; g.fillStyle = muted; g.strokeStyle = line; g.lineWidth = 1;
+  const span = yHi - yLo, step = span > 4 ? 1 : 0.5;
+  for (let v = yLo; v <= yHi + 1e-9; v += step) {
+    g.beginPath(); g.moveTo(pad.l, Y(v)); g.lineTo(Wd - pad.r, Y(v)); g.stroke();
+    g.textAlign = "right"; g.textBaseline = "middle"; g.fillText(v.toFixed(1), pad.l - 8, Y(v));
   }
+  g.textAlign = "center"; g.textBaseline = "top";
+  for (const v of [0, 5000, 10000, 15000, 20000]) g.fillText(v ? `${v / 1000}k` : "0", X(v), Hd - pad.b + 8);
+  const hline = (v, c, dash) => { g.setLineDash(dash); g.strokeStyle = c; g.lineWidth = 1.5; g.beginPath(); g.moveTo(pad.l, Y(v)); g.lineTo(Wd - pad.r, Y(v)); g.stroke(); g.setLineDash([]); };
+  hline(e.opt.reward, wine, [6, 5]); hline(e.rule.reward, muted, [2, 4]);
+  if (M.curve.length) {
+    g.strokeStyle = good; g.lineWidth = 2; g.beginPath();
+    M.curve.forEach(([x, v], i) => i ? g.lineTo(X(x), Y(v)) : g.moveTo(X(x), Y(v)));
+    g.stroke();
+    const [lx, lv] = M.curve[M.curve.length - 1];
+    g.fillStyle = good; g.beginPath(); g.arc(X(lx), Y(lv), 4, 0, Math.PI * 2); g.fill();
+  }
+  g.fillStyle = muted; g.textAlign = "left"; g.textBaseline = "top";
+  g.fillText(`student ${current} · reward per session · training sessions →`, pad.l + 6, pad.t);
+}
 
-  netReset();
-  watchVisible(document.getElementById('net'), NET);
-  bindSlider('netC', v => v.toFixed(2), v => NET.coupling = v);
-  bindSlider('netN', v => v.toFixed(2), v => NET.noise = v);
-  pauseButton('netPause', NET);
-  document.getElementById('netReset').addEventListener('click', netReset);
+/* ---------- Wiring ---------- */
+function selectProfile(n) {
+  current = n;
+  newSession(); renderCompare(); startTraining(n, false);
+}
+document.querySelectorAll("[data-action]").forEach(b => b.addEventListener("click", () => doAction(+b.dataset.action)));
+document.querySelectorAll("[data-att]").forEach(b => b.addEventListener("click", () => {
+  attView = +b.dataset.att;
+  document.querySelectorAll("[data-att]").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+  renderGrids();
+}));
+$("reset").addEventListener("click", newSession);
+$("auto").addEventListener("click", toggleAuto);
+$("profile").addEventListener("change", e => selectProfile(e.target.value));
+$("retrain").addEventListener("click", () => startTraining(current, true));
+window.addEventListener("resize", drawChart);
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { drawChart(); renderTransfer(); });
 
-  // ---------- Loop ----------
-  function frame() { hhFrame(); izFrame(); netFrame(); requestAnimationFrame(frame); }
-  requestAnimationFrame(frame);
-})();
+renderGrids(); renderTransfer(); selectProfile("A");
 </script>
 </body>
 </html>
