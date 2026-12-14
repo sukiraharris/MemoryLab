@@ -11,37 +11,42 @@
 <style>
 /* Layout: a study notebook. One working spread for the session, then policy grids, comparisons and training. */
 :root {
-  --paper: #F8F2EE;
-  --panel: #FFFCFA;
-  --ink: #2B1A1F;
-  --muted: #7B6569;
-  --line: #E6D9D4;
-  --wine: #7A1F33;
-  --wine-soft: #F2E2E4;
-  --good: #2F6B4F;
+  --paper: #FBF3E4;
+  --panel: #FFFBF3;
+  --ink: #3A1420;
+  --muted: #7A5A48;
+  --line: #EAD9BC;
+  --wine: #B32638;
+  --wine-soft: #F9E1DA;
+  --good: #23824F;
   --warn: #A8681F;
+  --gold: #E9B44C;
+  --stripes: repeating-linear-gradient(90deg, #B32638 0 44px, #F6E7C8 44px 88px);
   --font-display: "Young Serif", "Iowan Old Style", Georgia, serif;
   --font-body: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-data: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --paper: #1A1214; --panel: #22181B; --ink: #F2E9E6; --muted: #AA979A; --line: #3B2B2F;
-    --wine: #DD7D92; --wine-soft: #3A1E26; --good: #74C49A; --warn: #E2A75E; color-scheme: dark;
+    --paper: #1C0A10; --panel: #2A0F17; --ink: #FBEFD9; --muted: #D2B8A0; --line: #5C2B36;
+    --wine: #F27A86; --wine-soft: #4A1E28; --good: #6FD39B; --warn: #F0A85A; --gold: #E9B44C; color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --paper: #1A1214; --panel: #22181B; --ink: #F2E9E6; --muted: #AA979A; --line: #3B2B2F;
-  --wine: #DD7D92; --wine-soft: #3A1E26; --good: #74C49A; --warn: #E2A75E; color-scheme: dark;
+  --paper: #1C0A10; --panel: #2A0F17; --ink: #FBEFD9; --muted: #D2B8A0; --line: #5C2B36;
+  --wine: #F27A86; --wine-soft: #4A1E28; --good: #6FD39B; --warn: #F0A85A; --gold: #E9B44C; color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body {
   margin: 0; background: var(--paper); color: var(--ink);
   font-family: var(--font-body); font-size: 15px; line-height: 1.55;
   padding-left: max(16px, env(safe-area-inset-left, 0px));
   padding-right: max(16px, env(safe-area-inset-right, 0px));
   padding-block: 32px 64px;
+  background-image: var(--stripes), linear-gradient(var(--paper), var(--paper));
+  background-size: 100% 10px, 100% 100%; background-repeat: no-repeat;
 }
 .wrap { max-width: 1080px; margin: 0 auto; display: flex; flex-direction: column; gap: 56px; }
 
@@ -51,7 +56,10 @@ h1 { font-family: var(--font-display); font-weight: 400; font-size: clamp(40px, 
 .lede { font-size: 18px; margin: 0; max-width: 64ch; }
 .lede em { font-style: normal; color: var(--wine); }
 
-h2 { font-family: var(--font-display); font-weight: 400; font-size: 26px; margin: 0; text-wrap: balance; }
+h2 { font-family: var(--font-display); font-weight: 400; font-size: 26px; margin: 0; text-wrap: balance; color: var(--wine); }
+.section-head h2::after { content: ""; display: block; width: 56px; height: 4px; border-radius: 2px; margin-top: 8px;
+  background: linear-gradient(90deg, var(--gold) 0 33%, var(--wine) 33% 66%, var(--gold) 66%); }
+.eyebrow { color: var(--wine) !important; }
 .section-head { display: grid; gap: 6px; margin-bottom: 20px; max-width: 72ch; }
 .section-head p { margin: 0; color: var(--muted); }
 
@@ -184,7 +192,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .notes h3 { font-family: var(--font-display); font-weight: 400; font-size: 18px; margin: 0 0 6px; }
 .notes p { margin: 0; max-width: 62ch; }
 code { font-family: var(--font-data); font-size: 13px; background: var(--wine-soft); padding: 1px 5px; border-radius: 4px; }
-footer { font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 16px; display: flex; flex-wrap: wrap; gap: 8px 24px; }
+footer { font-size: 13px; color: var(--muted); border-top: 4px solid var(--gold); padding-top: 16px; display: flex; flex-wrap: wrap; gap: 8px 24px; }
 footer a { color: var(--wine); }
 
 
@@ -193,7 +201,7 @@ footer a { color: var(--wine); }
   background: radial-gradient(ellipse at 30% 55%, #3a1420 0%, #1c0a10 70%);
   --ink: #FBEFD9; --muted: #D9BFA6; --line: #5C2B36; --panel: #2A0F17; --paper: #33131C;
   --wine: #E9B44C; --wine-soft: #4A1E28; --good: #6FD39B; --warn: #F0A85A; color: var(--ink); }
-.bigtop .tent { height: 64px; margin: 0 -22px; background: repeating-linear-gradient(90deg, #B32638 0 44px, #F6E7C8 44px 88px);
+.bigtop .tent { height: 40px; margin: 0 -22px; background: repeating-linear-gradient(90deg, #B32638 0 44px, #F6E7C8 44px 88px);
   display: flex; align-items: center; justify-content: center; box-shadow: inset 0 -10px 18px rgba(0,0,0,.18); }
 .bigtop .tent h3 { margin: 0; font-family: var(--font-display); font-weight: 400; font-size: clamp(22px, 4vw, 34px); color: #6B1220;
   background: #F6E7C8; padding: 2px 18px; border-radius: 999px; box-shadow: 0 2px 0 #C9A97A; }
@@ -355,7 +363,7 @@ kbd { font-family: var(--font-data); font-size: 11px; border: 1px solid var(--li
       <p>Study a deck of flashcards with the adaptive tutor: reinforcement learning from CS 4100, elementary Spanish, human anatomy, or your own notes. After every card it decides whether you should review, test yourself, or rest. Tests start as multiple choice; a card only counts as mastered once you can type the answer from memory, and you say how sure you were each time. From your answers and confidence it estimates how well you know each card (knowledge tracing), and it uses that plus quick check-ins on how you feel to choose what comes next. It works out which of the three student profiles you study most like, and saves your progress so cards come back for review on later days.</p>
     </div>
     <div class="bigtop">
-    <div class="tent" aria-hidden="true"><h3>The MemoryLab Big Top</h3></div>
+    <div class="tent" aria-hidden="true"></div>
     <div class="bunting" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
     <div class="topbar"><button id="focus-btn" aria-pressed="false" title="Hide everything but the card (F)">Focus mode</button></div>
     <div class="focus-bar" id="focus-bar">
@@ -570,7 +578,7 @@ kbd { font-family: var(--font-data); font-size: 11px; border: 1px solid var(--li
 
   <footer>
     <span>MemoryLab · CS 4100 final project, Northeastern University, Fall 2026</span>
-    <span>Version 10 · 14 Dec 2026</span>
+    <span>Version 11 · 14 Dec 2026</span>
     <a href="https://github.com/sukiraharris/MemoryLab" target="_blank" rel="noopener">Code on GitHub</a>
   </footer>
 </div>
