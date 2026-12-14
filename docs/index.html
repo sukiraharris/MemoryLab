@@ -372,6 +372,13 @@ kbd { font-family: var(--font-data); font-size: 11px; border: 1px solid var(--li
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 /* ---- Ringmaster Deco theme ---- */
+.import-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.import-row input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.import-btn { cursor: pointer; text-transform: none; letter-spacing: 0; font-size: 14px; font-weight: 600; color: var(--wine);
+  border: 1px solid var(--wine); border-radius: 8px; padding: 7px 14px; }
+.import-row input[type=file]:focus-visible + .hint, .import-btn:hover { outline: 2px solid var(--wine); outline-offset: 2px; }
+details.hint summary { cursor: pointer; color: var(--ink); }
+details.hint p { margin: 6px 0 0; }
 .bigtop .flash .choices button:not([aria-pressed="true"]) { color: var(--wine) !important; background: transparent; }
 .cmp-bar.learned { background: var(--gold); }
 .buddy-pick { display: grid; grid-template-columns: repeat(5, auto); gap: 5px; } .buddy-pick button { font-size: 11px; padding: 6px 4px; min-width: 0; }
@@ -419,7 +426,7 @@ h1 { letter-spacing: .01em; } .eyebrow { color: var(--wine) !important; }
   <section aria-labelledby="study-h" id="study-sec">
     <div class="section-head home-only">
       <h2 id="study-h">Study for real</h2>
-      <p>Study a deck of flashcards with the adaptive tutor: reinforcement learning from CS 4100, elementary Spanish, human anatomy, or your own notes. After every card it decides whether you should review, test yourself, or rest. Tests start as multiple choice; a card only counts as mastered once you can type the answer from memory, and you say how sure you were each time. From your answers and confidence it estimates how well you know each card (knowledge tracing), and it uses that plus quick check-ins on how you feel to choose what comes next. It works out which of the three student profiles you study most like, and saves your progress so cards come back for review on later days.</p>
+      <p>Study a deck of flashcards with the adaptive tutor: reinforcement learning or search and Bayesian inference from CS 4100, elementary Spanish, human anatomy, world capitals, chemical element symbols, your own notes, or a deck imported from Quizlet or Anki. After every card it decides whether you should review, test yourself, or rest. Tests start as multiple choice; a card only counts as mastered once you can type the answer from memory, and you say how sure you were each time. From your answers and confidence it estimates how well you know each card (knowledge tracing), and it uses that plus quick check-ins on how you feel to choose what comes next. It works out which of the three student profiles you study most like, and saves your progress so cards come back for review on later days.</p>
     </div>
     <div class="doors home-only">
       <a class="door" href="#study">
@@ -659,7 +666,7 @@ h1 { letter-spacing: .01em; } .eyebrow { color: var(--wine) !important; }
 
   <footer>
     <span>MemoryLab · CS 4100 final project, Northeastern University, Fall 2026</span>
-    <span>Version 14 · 14 Dec 2026</span>
+    <span>Version 15 · 14 Dec 2026</span>
     <a href="https://github.com/sukiraharris/MemoryLab" target="_blank" rel="noopener">Code on GitHub</a>
   </footer>
 </div>
@@ -1166,6 +1173,36 @@ const DECKS = {
     ["Cerebellum", "The part of the brain that coordinates movement and balance."],
     ["Hippocampus", "A temporal-lobe structure essential for forming new memories."],
   ]},
+  search: { name: "CS 4100: search and Bayesian inference", cards: [
+    ["Breadth-first search", "Expands the shallowest unexpanded node first. Complete, and optimal when every step costs the same."],
+    ["Depth-first search", "Expands the deepest unexpanded node first. Uses little memory but is not optimal and can get stuck in infinite paths."],
+    ["Uniform-cost search", "Expands the node with the lowest path cost g(n). Optimal for non-negative step costs."],
+    ["A* search", "Expands the node with the lowest f(n) = g(n) + h(n). Optimal with an admissible heuristic (tree search) or a consistent one (graph search)."],
+    ["Admissible heuristic", "A heuristic that never overestimates the true cost to reach the goal."],
+    ["Consistent heuristic", "h(n) ≤ c(n, a, n') + h(n') for every successor n'. Consistency implies admissibility."],
+    ["Greedy best-first search", "Expands the node that looks closest to the goal by h(n) alone. Fast but not optimal."],
+    ["Minimax", "Game-tree search that assumes the opponent plays optimally: MAX picks the highest value, MIN the lowest."],
+    ["Alpha-beta pruning", "Skips branches of a minimax tree that cannot change the final decision, without changing the result."],
+    ["Expectimax", "Like minimax, but chance nodes take the expected value over outcomes instead of the minimum."],
+    ["Conditional independence", "X and Y are independent given Z if P(X, Y | Z) = P(X | Z) P(Y | Z)."],
+    ["Bayesian network", "A directed acyclic graph where each node has a probability distribution given its parents."],
+    ["Naive Bayes", "A classifier that assumes the features are conditionally independent given the class."],
+    ["Prior", "The probability of a hypothesis before seeing the evidence."],
+    ["Posterior", "The probability of a hypothesis after updating on the evidence with Bayes' rule."],
+    ["Likelihood", "The probability of the evidence given a hypothesis, P(E | H)."],
+  ]},
+  capitals: { name: "Geography: world capitals", cards: [
+    ["France", "Paris"], ["Japan", "Tokyo"], ["Australia", "Canberra"], ["Canada", "Ottawa"], ["Brazil", "Brasília"],
+    ["Egypt", "Cairo"], ["Kenya", "Nairobi"], ["India", "New Delhi"], ["Turkey", "Ankara"], ["Argentina", "Buenos Aires"],
+    ["Germany", "Berlin"], ["South Korea", "Seoul"], ["Nigeria", "Abuja"], ["Peru", "Lima"], ["Norway", "Oslo"],
+    ["New Zealand", "Wellington"], ["Morocco", "Rabat"], ["Vietnam", "Hanoi"], ["Switzerland", "Bern"], ["Mexico", "Mexico City"],
+  ]},
+  elements: { name: "Chemistry: element symbols", cards: [
+    ["H", "Hydrogen"], ["He", "Helium"], ["C", "Carbon"], ["N", "Nitrogen"], ["O", "Oxygen"],
+    ["Na", "Sodium"], ["Mg", "Magnesium"], ["Al", "Aluminium"], ["Si", "Silicon"], ["P", "Phosphorus"],
+    ["S", "Sulfur"], ["Cl", "Chlorine"], ["K", "Potassium"], ["Ca", "Calcium"], ["Fe", "Iron"],
+    ["Cu", "Copper"], ["Zn", "Zinc"], ["Ag", "Silver"], ["Au", "Gold"], ["Pb", "Lead"],
+  ]},
 };
 const DAY = 86400000, BOX_DAYS = [0, 1, 3, 7], CHECKIN_EVERY = 5, BREAK_SECONDS = 60;
 let study = null, breakTimer = null, deckChoice = "cs4100";
@@ -1184,6 +1221,38 @@ function parseCards(text) {
     const m = line.match(/^(.+?)\s*(?:\t| — | – | - |:\s|=\s)\s*(.+)$/);
     if (m) out.push([m[1].trim(), m[2].trim()]);
   }
+  return out;
+}
+/* Import from a Quizlet export, an Anki "Notes in Plain Text" export, or any two-column .txt/.csv. */
+const IMPORT_MAX = 300;
+function cleanField(t) {
+  const el = document.createElement("textarea");
+  el.innerHTML = String(t).replace(/<br\s*\/?>/gi, " ").replace(/<[^>]*>/g, "").replace(/\[sound:[^\]]*\]/g, "");
+  return el.value.replace(/\s+/g, " ").trim();
+}
+function csvRows(text) {
+  const rows = []; let row = [], cur = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"' && text[i + 1] === '"') { cur += '"'; i++; } else if (c === '"') q = false; else cur += c; }
+    else if (c === '"') q = true;
+    else if (c === ",") { row.push(cur); cur = ""; }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(cur); rows.push(row); row = []; cur = ""; }
+    else cur += c;
+  }
+  if (cur || row.length) { row.push(cur); rows.push(row); }
+  return rows;
+}
+function importCards(text, name = "") {
+  text = String(text).replace(/^\uFEFF/, "");
+  const lines = text.split(/\r?\n/).filter(l => l.trim() && !l.startsWith("#"));   /* Anki header lines start with # */
+  let pairs;
+  if (lines.some(l => l.includes("\t"))) pairs = lines.map(l => l.split("\t"));
+  else if (/\.csv$/i.test(name) || lines.every(l => l.includes(","))) pairs = csvRows(lines.join("\n"));
+  else return parseCards(lines.join("\n"));
+  const out = pairs.map(r => r.map(cleanField).filter(Boolean)).filter(r => r.length >= 2).map(r => [r[0], r[1]]);
+  const header = /^(term|front|question|word|prompt)s?$/i, header2 = /^(definition|back|answer|meaning|translation)s?$/i;
+  if (out.length && header.test(out[0][0]) && header2.test(out[0][1])) out.shift();
   return out;
 }
 function deckCards(id) { return id === "own" ? parseCards(store("memorylab-cards-text") || "") : DECKS[id].cards; }
@@ -1270,8 +1339,14 @@ function showStart() {
     <p class="hint" id="deck-status"></p>
     <div class="field" id="own-wrap" hidden>
       <label for="own-cards">Paste your notes, one card per line: term — definition</label>
+      <div class="import-row"><label class="import-btn" for="own-file">Import a file</label>
+        <input type="file" id="own-file" accept=".txt,.csv,.tsv,text/plain,text/csv">
+        <span class="hint" id="import-note">A Quizlet or Anki export, or any .txt / .csv with two columns.</span></div>
       <textarea id="own-cards" placeholder="Mitochondria — the organelle that produces ATP&#10;Osmosis: movement of water across a membrane">${esc(store("memorylab-cards-text") || "")}</textarea>
       <p class="hint">Separate the term and definition with a dash, a colon or a tab. At least 4 cards.</p>
+      <details class="hint"><summary>Studying a Quizlet or Anki deck</summary>
+        <p><b>Quizlet:</b> open the set, choose ⋯ then <i>Export</i>, keep "Tab" between term and definition and "New line" between cards, copy the text and paste it here.</p>
+        <p><b>Anki:</b> <i>File → Export</i>, choose <i>Notes in Plain Text</i>, then import the .txt file here. Formatting such as bold or images is removed.</p></details>
       <p class="error" id="own-error" hidden></p>
     </div>
     <div class="btn-row"><button id="study-start">Start studying</button><button class="ghost" id="study-reset" hidden>Reset progress for this deck</button></div>
@@ -1295,6 +1370,16 @@ function showStart() {
   };
   $("deck-choice").addEventListener("change", refresh);
   $("own-cards").addEventListener("input", fillGoals);
+  $("own-file").addEventListener("change", async e => {
+    const f = e.target.files[0]; if (!f) return;
+    const pairs = importCards(await f.text(), f.name);
+    const kept = pairs.slice(0, IMPORT_MAX);
+    $("own-cards").value = kept.map(([a, b]) => `${a}\t${b}`).join("\n");
+    $("import-note").textContent = pairs.length
+      ? `Imported ${kept.length} card${kept.length === 1 ? "" : "s"} from ${f.name}${pairs.length > IMPORT_MAX ? ` (the first ${IMPORT_MAX} of ${pairs.length})` : ""}.`
+      : `Couldn't find any cards in ${f.name}. Each line needs a term and a definition separated by a tab, comma or dash.`;
+    fillGoals();
+  });
   $("study-start").addEventListener("click", startStudy);
   $("study-reset").addEventListener("click", () => {
     const c = $("reset-confirm");

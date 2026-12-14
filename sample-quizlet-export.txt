@@ -1,0 +1,5 @@
+mitochondria	the organelle that makes ATP
+ribosome	site of protein synthesis
+osmosis	movement of water across a membrane
+enzyme	a biological catalyst
+neuron	a nerve cell
