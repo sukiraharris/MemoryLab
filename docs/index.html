@@ -239,6 +239,28 @@ textarea:focus-visible { outline: 2px solid var(--wine); outline-offset: 2px; }
 .history table { font-size: 13px; }
 .summary-grid .stat-value { font-size: 22px; }
 
+.start-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px; }
+@media (max-width: 520px) { .start-grid { grid-template-columns: minmax(0, 1fr); } }
+.conf { display: grid; gap: 6px; }
+.conf .choices button { flex: 1 1 100px; }
+kbd { font-family: var(--font-data); font-size: 11px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; color: var(--muted); background: var(--panel); }
+.mc-opt kbd { margin-right: 6px; }
+.keys { margin: 0; font-size: 12px; color: var(--muted); }
+@media (hover: none) { .keys, .mc-opt kbd, .conf kbd { display: none; } }
+.mc-opt.chosen { border-color: var(--wine); }
+.deck-list div { grid-template-columns: 1fr auto auto; }
+.deck-list div.current span:first-child { font-weight: 600; color: var(--wine); }
+.pk { font-family: var(--font-data); font-size: 11px; color: var(--muted); min-width: 32px; text-align: right; }
+.oops { font-size: 11px; font-weight: 600; color: var(--warn); border: 1px solid currentColor; border-radius: 999px; padding: 0 6px; margin-left: 4px; white-space: nowrap; }
+.celebrate { display: inline-flex; gap: 8px; align-items: center; justify-self: start; background: var(--good); color: var(--panel);
+  font-weight: 600; font-size: 14px; padding: 6px 14px; border-radius: 999px; animation: pop .5s cubic-bezier(.2, 1.6, .4, 1) both; }
+.celebrate.big { font-size: 17px; padding: 8px 18px; }
+.celebrate .star { display: inline-block; animation: spin .8s ease-out both; }
+.dots.pop b:last-child { display: inline-block; animation: pop .5s cubic-bezier(.2, 1.6, .4, 1) both; }
+@keyframes pop { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes spin { from { transform: rotate(-180deg) scale(.5); } to { transform: rotate(0) scale(1); } }
+@media (prefers-reduced-motion: reduce) { .celebrate, .celebrate .star, .dots.pop b { animation: none !important; } }
+
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
@@ -253,7 +275,7 @@ textarea:focus-visible { outline: 2px solid var(--wine); outline-offset: 2px; }
   <section aria-labelledby="study-h">
     <div class="section-head">
       <h2 id="study-h">Study for real</h2>
-      <p>Study a deck of flashcards with the adaptive tutor: reinforcement learning from CS 4100, elementary Spanish, human anatomy, or your own notes. After every card it decides whether you should review, test yourself, or rest. Tests start as multiple choice; a card only counts as mastered once you can type the answer from memory. The tutor decides based on your answers and quick check-ins on how you feel. It works out which of the three student profiles you study most like, and saves your progress so cards come back for review on later days.</p>
+      <p>Study a deck of flashcards with the adaptive tutor: reinforcement learning from CS 4100, elementary Spanish, human anatomy, or your own notes. After every card it decides whether you should review, test yourself, or rest. Tests start as multiple choice; a card only counts as mastered once you can type the answer from memory, and you say how sure you were each time. From your answers and confidence it estimates how well you know each card (knowledge tracing), and it uses that plus quick check-ins on how you feel to choose what comes next. It works out which of the three student profiles you study most like, and saves your progress so cards come back for review on later days.</p>
     </div>
     <div class="study">
       <div class="panel card-stage" id="stage" aria-live="polite"></div>
@@ -270,7 +292,7 @@ textarea:focus-visible { outline: 2px solid var(--wine); outline-offset: 2px; }
         <div class="field">
           <span class="label" id="deck-label">Cards</span>
           <div class="deck-list" id="deck-list"></div>
-          <p class="hint"><span style="color:var(--good)">●</span>○ picked the right answer · <span style="color:var(--good)">●●</span> typed it from memory (mastered)</p>
+          <p class="hint"><span style="color:var(--good)">●</span>○ picked the right answer · <span style="color:var(--good)">●●</span> typed it from memory (mastered) · % = how likely you know it</p>
         </div>
         <div class="status">
           <div><span class="label">Step</span><div class="stat-value" id="sstep">0 / 30</div></div>
@@ -960,8 +982,7 @@ const DECKS = {
     ["Hippocampus", "A temporal-lobe structure essential for forming new memories."],
   ]},
 };
-const STUDY_STEPS = 30, CHECKIN_EVERY = 5, BREAK_SECONDS = 60, DAY = 86400000;
-const BOX_DAYS = [0, 1, 3, 7];
+const DAY = 86400000, BOX_DAYS = [0, 1, 3, 7], CHECKIN_EVERY = 5, BREAK_SECONDS = 60;
 let study = null, breakTimer = null, deckChoice = "cs4100";
 const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -971,9 +992,6 @@ function store(key, value) {
   catch (e) { return null; }
 }
 const progressKey = id => `memorylab-progress-${id}`;
-function deckCards(id) { return id === "own" ? parseCards(store("memorylab-cards-text") || "") : DECKS[id].cards; }
-function deckName(id) { return id === "own" ? "My cards" : DECKS[id].name; }
-
 function parseCards(text) {
   const out = [];
   for (const raw of String(text).split(/\n/)) {
@@ -983,46 +1001,66 @@ function parseCards(text) {
   }
   return out;
 }
+function deckCards(id) { return id === "own" ? parseCards(store("memorylab-cards-text") || "") : DECKS[id].cards; }
+function deckName(id) { return id === "own" ? "My cards" : DECKS[id].name; }
 
-/* Cards with saved progress. Cards whose review date has come round drop back to "seen" (score 1). */
+/* Cards with saved progress. A card whose review date has come round drops back to stage 1 and
+   its knowledge estimate decays a little, since some forgetting has probably happened. */
 function loadDeck(id) {
   const saved = store(progressKey(id)) || { cards: {}, sessions: [] }, now = Date.now();
   const cards = deckCards(id).map(([front, back]) => {
-    const p = saved.cards[front];
-    if (!p) return { front, back, score: 0, box: 0, due: 0, right: 0, wrong: 0, sRight: 0, sWrong: 0 };
-    const due = p.due <= now;
-    return { front, back, score: due ? Math.min(p.score, 1) : p.score, box: p.box || 0, due: p.due || 0,
-             right: p.right || 0, wrong: p.wrong || 0, sRight: 0, sWrong: 0 };
+    const p = saved.cards[front] || {};
+    const due = p.score && p.due <= now;
+    return { front, back, score: due ? Math.min(p.score, 1) : (p.score || 0), pk: due ? (p.pk || 0) * 0.8 : (p.pk || 0),
+             box: p.box || 0, due: p.due || 0, right: p.right || 0, wrong: p.wrong || 0, oops: p.oops || 0, unsure: !!p.unsure,
+             sRight: 0, sWrong: 0, sOops: 0, justMastered: false };
   });
   return { cards, sessions: saved.sessions || [] };
 }
 function deckStatus(id) {
-  const saved = store(progressKey(id));
-  if (!saved) return null;
+  const saved = store(progressKey(id)); if (!saved) return null;
   const now = Date.now(), list = deckCards(id).map(([f]) => saved.cards[f]).filter(Boolean);
-  return { seen: list.length, mastered: list.filter(p => p.score >= 3 && p.due > now).length,
-           due: list.filter(p => p.due <= now).length, sessions: (saved.sessions || []).length, total: deckCards(id).length };
+  return { mastered: list.filter(p => p.score >= 3 && p.due > now).length, due: list.filter(p => p.score && p.due <= now).length,
+           sessions: (saved.sessions || []).length, total: deckCards(id).length };
 }
 function saveDeck() {
   const cards = {};
-  for (const c of study.cards) if (c.score > 0) cards[c.front] = { score: c.score, box: c.box, due: c.due, right: c.right, wrong: c.wrong };
+  for (const c of study.cards) if (c.score > 0)
+    cards[c.front] = { score: c.score, pk: +c.pk.toFixed(4), box: c.box, due: c.due, right: c.right, wrong: c.wrong, oops: c.oops, unsure: c.unsure };
   store(progressKey(study.id), { cards, sessions: study.sessions });
 }
-/* Spaced review: mastered cards come back after 1, 3, then 7 days; missed cards are due again at once. */
+/* Spaced review. Mastered cards come back after 1, 3, then 7 days, but a card mastered while unsure
+   comes back the next day. Cards not yet mastered are due again straight away. */
 function schedule() {
   const now = Date.now();
   for (const c of study.cards) {
     if (c.score === 0) continue;
-    if (c.score >= 3) c.box = Math.min(3, c.box + 1);
-    else if (c.score === 2) c.box = Math.max(1, Math.min(c.box, 1));
+    if (c.score >= 3) c.box = c.unsure ? 1 : Math.min(3, c.box + 1);
     else c.box = 0;
     c.due = now + BOX_DAYS[c.box] * DAY;
   }
 }
 
+/* ---- Knowledge tracing ----
+   Each card keeps pk = P(you know it). After an answer it is updated with Bayes' rule, using a guess
+   rate (right without knowing) and a slip rate (wrong despite knowing). Your confidence rating sets
+   how much an answer counts: a right answer you guessed is weak evidence, a wrong answer you were sure
+   of is strong evidence. Then a learning step: practising a card may teach it. */
+const GUESS = { mc: { sure: 0.15, unsure: 0.30, guess: 0.50, dont: 0.25 }, typed: { sure: 0.02, unsure: 0.04, guess: 0.10, dont: 0.02 } };
+const SLIP = { sure: 0.05, unsure: 0.10, guess: 0.15, dont: 0.10 };
+const LEARN = { review: 0.30, test: 0.20 };
+function traceAnswer(card, correct, conf, kind) {
+  const g = GUESS[kind][conf], sl = SLIP[conf], p = card.pk;
+  const post = correct ? p * (1 - sl) / (p * (1 - sl) + (1 - p) * g) : p * sl / (p * sl + (1 - p) * (1 - g));
+  card.pk = post + (1 - post) * LEARN.test;
+}
+function traceReview(card) { card.pk = card.pk + (1 - card.pk) * LEARN.review; }
+
+/* Deck mastery for the MDP state (0-4): the mean knowledge estimate, where a card that has not
+   yet been typed correctly counts for at most 0.75, so mastery 4 means most cards are truly done. */
 function deckMastery() {
-  const avg = study.cards.reduce((x, c) => x + c.score, 0) / study.cards.length;
-  return Math.min(4, Math.round(4 * avg / 3));
+  const avg = study.cards.reduce((x, c) => x + (c.score >= 3 ? c.pk : Math.min(c.pk, 0.75)), 0) / study.cards.length;
+  return Math.min(4, Math.round(4 * avg));
 }
 function studyState() { return idx(deckMastery(), study.f, study.a); }
 
@@ -1031,12 +1069,17 @@ function showStart() {
   clearInterval(breakTimer);
   const opts = Object.entries(DECKS).map(([id, d]) => `<option value="${id}" ${id === deckChoice ? "selected" : ""}>${d.name} (${d.cards.length} cards)</option>`).join("")
     + `<option value="own" ${deckChoice === "own" ? "selected" : ""}>My own cards</option>`;
-  const prof = store("memorylab-profile");
+  const prof = store("memorylab-profile"), len = store("memorylab-length") || 30;
+  const guess = prof ? NAMES[prof.indexOf(Math.max(...prof))] : null;
   $("stage").innerHTML = `
     <div class="flash"><span class="tag">Ready to study</span>
-      <div class="front">Pick a deck. The tutor guides you through 30 steps and remembers your progress for next time.</div>
-      ${prof ? `<p class="hint">Last time you studied most like ${NAMES[prof.indexOf(Math.max(...prof))]}: ${PROFILES[NAMES[prof.indexOf(Math.max(...prof))]].label.toLowerCase()}. The tutor starts from that guess.</p>` : ""}</div>
-    <div class="field"><label for="deck-choice">Deck</label><select id="deck-choice">${opts}</select></div>
+      <div class="front">Pick a deck. The tutor guides you through the session and remembers your progress for next time.</div>
+      ${guess ? `<p class="hint">Last time you studied most like ${guess}: ${PROFILES[guess].label.toLowerCase()}. The tutor starts from that guess.</p>` : ""}</div>
+    <div class="start-grid">
+      <div class="field"><label for="deck-choice">Deck</label><select id="deck-choice">${opts}</select></div>
+      <div class="field"><label for="len-choice">Session length</label><select id="len-choice">
+        ${[10, 20, 30].map(n => `<option value="${n}" ${n === len ? "selected" : ""}>${n} steps${n === 10 ? " (quick)" : n === 30 ? " (full)" : ""}</option>`).join("")}</select></div>
+    </div>
     <p class="hint" id="deck-status"></p>
     <div class="field" id="own-wrap" hidden>
       <label for="own-cards">Paste your notes, one card per line: term — definition</label>
@@ -1065,17 +1108,19 @@ function showStart() {
 }
 
 function startStudy() {
-  const id = $("deck-choice").value;
+  const id = $("deck-choice").value, len = +$("len-choice").value;
+  store("memorylab-length", len);
   if (id === "own") {
     const text = $("own-cards").value, pairs = parseCards(text);
     if (pairs.length < 4) { $("own-error").hidden = false; $("own-error").textContent = `Found ${pairs.length} card${pairs.length === 1 ? "" : "s"}. Add at least 4 lines like "term — definition".`; return; }
     store("memorylab-cards-text", text);
   }
-  const { cards, sessions } = loadDeck(id);
-  const prof = store("memorylab-profile");
-  const prior = prof ? prof.map(p => 0.5 * p + 0.5 / 3) : [1 / 3, 1 / 3, 1 / 3];
-  study = { id, name: deckName(id), cards, sessions, t: 0, f: 0, a: 2, b: prior, breaks: 0, skipped: 0,
-            right: 0, wrong: 0, lastCard: -1, startMastery: 0, history: [], counts: [0, 0, 0] };
+  const { cards, sessions } = loadDeck(id), prof = store("memorylab-profile");
+  study = { id, name: deckName(id), cards, sessions, len, t: 0, f: 0, a: 2,
+            b: prof ? prof.map(p => 0.5 * p + 0.5 / 3) : [1 / 3, 1 / 3, 1 / 3],
+            breaks: 0, skipped: 0, right: 0, wrong: 0, recent: [], history: [], counts: [0, 0, 0],
+            reviewRun: 0, cooldown: 0, afterBreak: false, newNext: true, typedNext: false, mastered: 0,
+            calib: { sure: [0, 0], unsure: [0, 0], guess: [0, 0] } };
   study.startMastery = deckMastery();
   checkIn("Before you start: how are you feeling?");
 }
@@ -1089,16 +1134,27 @@ function checkIn(title) {
     <div class="flash"><span class="tag">Quick check-in</span><div class="front">${title}</div>
       <div class="choice-group"><span class="label">Energy</span>${opts("fat", ["Fresh", "Getting tired", "Tired"], study.f)}</div>
       <div class="choice-group"><span class="label">Focus</span>${opts("att", ["Distracted", "Okay", "Focused"], study.a)}</div></div>
-    <div class="btn-row"><button id="ci-go">Continue</button></div>`;
+    <div class="btn-row"><button id="ci-go" data-primary>Continue</button></div>`;
   study.pf = study.f; study.pa = study.a;
   document.querySelectorAll("[data-ci-fat]").forEach(b => b.addEventListener("click", () => { study.pf = +b.dataset.ciFat; document.querySelectorAll("[data-ci-fat]").forEach(x => x.setAttribute("aria-pressed", String(x === b))); }));
   document.querySelectorAll("[data-ci-att]").forEach(b => b.addEventListener("click", () => { study.pa = +b.dataset.ciAtt; document.querySelectorAll("[data-ci-att]").forEach(x => x.setAttribute("aria-pressed", String(x === b))); }));
   $("ci-go").addEventListener("click", () => {
     study.f = study.pf; study.a = study.pa;
     if (!study.history.length) study.history.push({ m: deckMastery(), f: study.f, a: study.a, act: null });
-    renderStudySide(); nextStep();
+    renderStudySide();
+    if (study.afterBreak && study.f === 2 && !study.keepGoing) { study.afterBreak = false; return stillTired(); }
+    study.afterBreak = false; nextStep();
   });
   renderStudySide();
+}
+
+function stillTired() {
+  $("stage").innerHTML = `<div class="flash"><span class="tag">Still tired</span>
+      <div class="front">You rested and still feel tired. Stopping here and coming back later usually works better than pushing on.</div>
+      <p class="hint">Your progress is saved either way.</p></div>
+    <div class="btn-row"><button id="st-end" data-primary>End for today</button><button class="ghost" id="st-go">Keep going</button></div>`;
+  $("st-end").addEventListener("click", showSummary);
+  $("st-go").addEventListener("click", () => { study.cooldown = 3; study.keepGoing = true; nextStep(); });
 }
 
 const REASON = {
@@ -1106,23 +1162,41 @@ const REASON = {
                  a < 2 ? "Your focus is lower, and testing yourself works poorly when distracted, so read this one." :
                  "Reading this card builds knowledge without much strain.",
   1: () => "You're focused and already know some cards, so testing yourself teaches fastest.",
-  2: (m, f) => f > 0 ? "You're getting tired. A short rest now keeps the next cards effective." :
+  2: (m, f) => m === 4 ? "You know most of this deck. A short rest before the last cards." :
+               f > 0 ? "You're getting tired. A short rest now keeps the next cards effective." :
                        "Your focus has dropped. A short rest helps it recover.",
 };
 
-function pickCard(act) {
-  const cards = study.cards;
-  let pool = cards.map((c, i) => i);
-  if (act === RECALL) { const seen = pool.filter(i => cards[i].score > 0 && cards[i].score < 3); if (seen.length) pool = seen; else { const any = pool.filter(i => cards[i].score > 0); if (any.length) pool = any; } }
-  else { const weak = pool.filter(i => cards[i].score < 3); if (weak.length) pool = weak; }
-  if (pool.length > 1) pool = pool.filter(i => i !== study.lastCard);
-  const minScore = Math.min(...pool.map(i => cards[i].score));
-  const lowest = pool.filter(i => cards[i].score === minScore);
-  return lowest[Math.floor(Math.random() * lowest.length)];
+/* ---- Interleaved card choice ----
+   Draw from the cards that fit the activity, weighted toward what you know least, never repeating
+   one of the last few cards, and alternating new cards with older ones (and picking with typing). */
+function weightedPick(pool) {
+  const recent = new Set(study.recent.slice(-Math.min(3, pool.length - 1)));
+  const options = pool.filter(i => !recent.has(i));
+  const list = options.length ? options : pool;
+  const w = list.map(i => 1.05 - study.cards[i].pk), total = w.reduce((x, y) => x + y, 0);
+  let u = Math.random() * total;
+  for (let k = 0; k < list.length; k++) { u -= w[k]; if (u <= 0) return list[k]; }
+  return list[list.length - 1];
+}
+function byStage(k) { return study.cards.map((c, i) => i).filter(i => study.cards[i].score === k); }
+function pickReview() {
+  const fresh = byStage(0), shaky = byStage(1).filter(i => study.cards[i].pk < 0.6);
+  let pool = fresh.length && shaky.length ? (study.newNext ? fresh : shaky) : (fresh.length ? fresh : shaky);
+  if (!pool.length) pool = byStage(1).concat(byStage(2));
+  study.newNext = !study.newNext;
+  return weightedPick(pool);
+}
+function pickTest() {
+  const pick = byStage(1), type = byStage(2);
+  let pool = pick.length && type.length ? (study.typedNext ? type : pick) : (pick.length ? pick : type);
+  study.typedNext = !study.typedNext;
+  return weightedPick(pool);
 }
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 function optionsFor(i) {
-  const others = shuffle(study.cards.map((c, k) => k).filter(k => k !== i && study.cards[k].back !== study.cards[i].back)).slice(0, 3);
+  const backs = new Set([study.cards[i].back]), others = [];
+  for (const k of shuffle(study.cards.map((c, j) => j))) if (k !== i && !backs.has(study.cards[k].back) && others.length < 3) { backs.add(study.cards[k].back); others.push(k); }
   return shuffle([i, ...others]);
 }
 
@@ -1135,7 +1209,7 @@ function typingCard(card, deckId) {
 }
 const ARTICLES = new Set(["the", "a", "an", "to", "el", "la", "los", "las", "un", "una"]);
 function norm(t) {
-  const words = String(t).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+  const words = String(t).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")
     .replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
   while (words.length > 1 && ARTICLES.has(words[0])) words.shift();
   return words.join(" ");
@@ -1169,89 +1243,175 @@ function checkTyped(typed, answer) {
   const forms = answerForms(answer);
   if (forms.includes(t)) {
     const plain = s => s.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, " ").replace(/\s+/g, " ").trim();
-    return plain(answer).includes(plain(typed)) || !/[\u00C0-\u017F]/.test(answer) ? "exact" : "accent";
+    return plain(answer).includes(plain(typed)) || !/[À-ſ]/.test(answer) ? "exact" : "accent";
   }
   for (const f of forms) if (f.length >= 4 && editDistance(t, f) <= Math.max(1, Math.floor(f.length / 6))) return "typo";
   return "wrong";
 }
 
+/* ---- Choosing the activity ----
+   The adaptive tutor's choice from the trained policy, with four safety rules. The policy was trained
+   on simulated students, so the real app needs these to keep a session moving:
+   1. For 3 steps after a break, taken or skipped, it picks the best study action instead of another
+      break, so you get real study time. (The trained policy rests at any sign of fatigue.)
+   2. After 3 reviews in a row, it switches to a quick test, because reading alone never masters a card.
+   3. When every card you have seen is mastered, it introduces a new one instead of testing.
+   4. When every card is mastered, the session ends early. */
+/* The best action other than resting, by the same belief-weighted values. */
+function bestStudyAction(s, b) {
+  let best = REVIEW, bestQ = -Infinity;
+  for (const act of [REVIEW, RECALL]) {
+    let q = 0; NAMES.forEach((n, k) => { q += b[k] * model[n].vi.Q[s * 3 + act]; });
+    if (q > bestQ) { bestQ = q; best = act; }
+  }
+  return best;
+}
+
+function chooseActivity() {
+  const s = studyState(), [m, f, a] = STATES[s];
+  let act = adaptiveAction(s, study.b), reason = REASON[act](m, f, a);
+  const fresh = byStage(0).length, inProgress = byStage(1).length + byStage(2).length;
+  if (act === BREAK && study.cooldown > 0) {
+    act = bestStudyAction(s, study.b);
+    reason = act === RECALL ? "Back to it after your break: a quick test while it's fresh." : "Back to it after your break: an easy card to ease in.";
+  }
+  if (act === BREAK && m === 4 && inProgress + fresh > 0 && f < 2) { act = inProgress ? RECALL : REVIEW; reason = "You know most of this deck. Let's finish the last cards."; }
+  if (act === REVIEW && inProgress > 0 && (study.reviewRun >= 3 || (!fresh && !byStage(1).some(i => study.cards[i].pk < 0.6)))) {
+    act = RECALL; reason = study.reviewRun >= 3 ? "You've read several cards in a row. A quick check now locks them in." : "You've seen every card, so it's time to test yourself.";
+  }
+  if (act === RECALL && !inProgress && fresh) { act = REVIEW; reason = "You've mastered every card you've seen so far, so here's a new one."; }
+  return { s, act, reason };
+}
+
+const KEYS_HINT = `<p class="keys">Keys: <kbd>1</kbd>–<kbd>4</kbd> choose · <kbd>S</kbd> sure · <kbd>U</kbd> unsure · <kbd>G</kbd> guessed · <kbd>Enter</kbd> next · <kbd>B</kbd> skip break</p>`;
+const CONF_BUTTONS = `<div class="conf"><span class="label">How sure were you?</span><div class="choices">
+  <button data-conf="sure">Sure <kbd>S</kbd></button><button data-conf="unsure">Unsure <kbd>U</kbd></button><button data-conf="guess">Guessed <kbd>G</kbd></button></div></div>`;
+
+function celebrate(card) {
+  study.mastered++;
+  card.justMastered = true;
+  const el = document.createElement("div");
+  el.className = "celebrate"; el.setAttribute("role", "status");
+  el.innerHTML = `<span class="star" aria-hidden="true">★</span> Mastered: <strong>${esc(card.front)}</strong>`;
+  $("stage").prepend(el);
+}
+
 /* ---- One step ---- */
 function nextStep() {
-  if (study.t >= STUDY_STEPS) return showSummary();
+  if (study.t >= study.len || study.cards.every(c => c.score >= 3)) return showSummary();
   if (study.t > 0 && study.t % CHECKIN_EVERY === 0 && !study.checked) { study.checked = true; return checkIn("How are you doing?"); }
   study.checked = false;
-  const s = studyState();
-  let act = adaptiveAction(s, study.b);
-  const [m, f, a] = STATES[s];
-  let reason = REASON[act](m, f, a);
-  /* Nothing left to test (every card seen is mastered) but new cards remain: introduce one instead. */
-  const inProgress = study.cards.some(c => c.score === 1 || c.score === 2), unseen = study.cards.some(c => c.score === 0);
-  if (act === RECALL && !inProgress && unseen) { act = REVIEW; reason = "You've mastered every card you've seen so far, so here's a new one."; }
+  const { s, act, reason } = chooseActivity();
   study.s = s; study.act = act;
-  const head = `<div class="decision"><span class="chip a${act}">${ACT_NAME[act]}</span><p>${reason}</p></div>`;
+  if (act === REVIEW) study.reviewRun++; else if (act === RECALL) study.reviewRun = 0;  /* reviews since the last test */
+  if (study.cooldown > 0) study.cooldown--;
+  const head = (text = reason) => `<div class="decision"><span class="chip a${act}">${ACT_NAME[act]}</span><p>${text}</p></div>`;
+
   if (act === BREAK) {
     let left = BREAK_SECONDS;
-    $("stage").innerHTML = head + `<div class="flash"><span class="tag">Break</span><div class="front">Look away from the screen, stretch, get some water.</div>
+    $("stage").innerHTML = head() + `<div class="flash"><span class="tag">Break</span><div class="front">Look away from the screen, stretch, get some water.</div>
       <div class="timer" id="btimer">1:00</div></div>
-      <div class="btn-row"><button id="b-done" class="ghost">I'm back</button><button id="b-skip" class="ghost">Skip the break</button></div>`;
+      <div class="btn-row"><button id="b-done" class="ghost" data-primary>I'm back</button><button id="b-skip" class="ghost">Skip the break</button></div>` + KEYS_HINT;
     clearInterval(breakTimer);
     breakTimer = setInterval(() => { left--; const el = $("btimer"); if (!el) return clearInterval(breakTimer);
       el.textContent = `${Math.floor(Math.max(left, 0) / 60)}:${String(Math.max(left, 0) % 60).padStart(2, "0")}`;
       if (left <= 0) { clearInterval(breakTimer); el.textContent = "Done"; } }, 1000);
-    $("b-done").addEventListener("click", () => { study.breaks++; finishStep(true); study.checked = true; checkIn("Welcome back. How do you feel now?"); });
-    $("b-skip").addEventListener("click", () => { study.skipped++; finishStep(false); nextStep(); });
-    renderStudySide();
-    return;
+    $("b-done").addEventListener("click", () => { study.breaks++; study.cooldown = 3; study.afterBreak = true; finishStep(true); study.checked = true; checkIn("Welcome back. How do you feel now?"); });
+    $("b-skip").addEventListener("click", () => { study.skipped++; study.cooldown = 3; finishStep(false); nextStep(); });
+    return renderStudySide();
   }
-  const i = pickCard(act), card = study.cards[i];
-  study.lastCard = i;
+
   if (act === REVIEW) {
-    $("stage").innerHTML = head + `<div class="flash"><span class="tag">Read and remember</span><div class="front">${esc(card.front)}</div><div class="back">${esc(card.back)}</div></div>
-      <div class="btn-row"><button id="r-next">Got it, next</button></div>`;
-    $("r-next").addEventListener("click", () => { if (card.score === 0) card.score = 1; finishStep(); nextStep(); });
-  } else if (card.score >= 2) {
-    const tc = typingCard(card, study.id);
-    $("stage").innerHTML = head.replace(reason, card.score >= 3 ? "A quick check on a card you've mastered, to keep it fresh." : "You picked this one correctly before. Now type it from memory: recalling it yourself makes it stick.") +
-      `<form class="flash" id="type-form"><span class="tag">${tc.ask}</span><div class="front">${esc(tc.prompt)}</div>
-        <label for="typed" class="label">Your answer</label>
-        <input id="typed" autocomplete="off" autocapitalize="off" spellcheck="false" />
-        <p class="hint" id="type-note" hidden></p></form>
-      <div class="btn-row" id="type-btns"><button id="type-check" form="type-form" type="submit">Check</button><button class="ghost" id="type-idk" type="button">I can't remember</button></div>`;
-    const mark = verdict => {
-      const ok = verdict !== "wrong";
-      $("typed").disabled = true;
-      if (ok) { card.score = 3; card.right++; card.sRight++; study.right++; }
-      else { card.score = 1; card.wrong++; card.sWrong++; study.wrong++; }
-      const note = $("type-note"); note.hidden = false; note.className = ok ? "hint ok-note" : "error";
-      note.textContent = verdict === "exact" ? "Correct. This card is now mastered." :
-        verdict === "accent" ? `Correct, but watch the accents: ${tc.answer}. Mastered.` :
-        verdict === "typo" ? `Close enough. Check the spelling: ${tc.answer}. Mastered.` :
-        `The answer is: ${tc.answer}. You'll see this card again soon.`;
-      $("type-btns").innerHTML = `<button id="q-next" type="button">Next card</button>`;
-      $("q-next").addEventListener("click", () => { finishStep(); nextStep(); });
-      $("q-next").focus();
-    };
-    $("type-form").addEventListener("submit", e => { e.preventDefault(); if ($("typed").disabled) return; if (!$("typed").value.trim()) { $("typed").focus(); return; } mark(checkTyped($("typed").value, tc.answer)); });
-    $("type-idk").addEventListener("click", () => mark("wrong"));
-    $("typed").focus();
-  } else {
-    const opts = optionsFor(i);
-    $("stage").innerHTML = head + `<div class="flash"><span class="tag">Pick the right answer</span><div class="front">${esc(card.front)}</div>
-      <div class="mc" role="group" aria-label="Answers">${opts.map(k => `<button class="mc-opt" data-k="${k}">${esc(study.cards[k].back)}</button>`).join("")}</div>
-      <p class="hint" id="mc-note" hidden></p></div>
-      <div class="btn-row"><button id="q-next" hidden>Next card</button></div>`;
-    document.querySelectorAll(".mc-opt").forEach(btn => btn.addEventListener("click", () => {
-      const k = +btn.dataset.k, ok = k === i;
-      document.querySelectorAll(".mc-opt").forEach(b => { b.disabled = true; if (+b.dataset.k === i) b.classList.add("right"); });
-      if (!ok) btn.classList.add("wrong");
-      if (ok) { card.score = Math.max(card.score, 2); card.right++; card.sRight++; study.right++; }
-      else { card.score = 1; card.wrong++; card.sWrong++; study.wrong++; }
-      $("mc-note").hidden = false;
-      $("mc-note").textContent = ok ? "Correct. Next time you'll type this one from memory." : "Not quite. The right answer is highlighted.";
-      $("q-next").hidden = false; $("q-next").focus();
-    }));
-    $("q-next").addEventListener("click", () => { finishStep(); nextStep(); });
+    const i = pickReview(), card = study.cards[i];
+    study.recent.push(i); study.cur = i;
+    $("stage").innerHTML = head() + `<div class="flash"><span class="tag">${card.score === 0 ? "New card" : "Read it again"}</span><div class="front">${esc(card.front)}</div><div class="back">${esc(card.back)}</div></div>
+      <div class="btn-row"><button id="r-next" data-primary>Got it, next</button></div>` + KEYS_HINT;
+    $("r-next").addEventListener("click", () => { if (card.score === 0) card.score = 1; traceReview(card); finishStep(); nextStep(); });
+    return renderStudySide();
   }
+
+  const i = pickTest(), card = study.cards[i];
+  study.recent.push(i); study.cur = i;
+  if (card.score >= 2) return typedTest(card, head);
+  return choiceTest(i, card, head);
+}
+
+function recordConf(conf, ok) { if (study.calib[conf]) { study.calib[conf][1]++; if (ok) study.calib[conf][0]++; } }
+function showNext() {
+  const box = $("test-btns");
+  box.innerHTML = `<button id="q-next" type="button" data-primary>Next card</button>`;
+  $("q-next").addEventListener("click", () => { finishStep(); nextStep(); });
+  $("q-next").focus();
+}
+
+/* Multiple choice: pick an answer, say how sure you were, then see if it was right. */
+function choiceTest(i, card, head) {
+  const opts = optionsFor(i);
+  $("stage").innerHTML = head() + `<div class="flash"><span class="tag">Pick the right answer</span><div class="front">${esc(card.front)}</div>
+    <div class="mc" role="group" aria-label="Answers">${opts.map((k, n) => `<button class="mc-opt" data-k="${k}"><kbd>${n + 1}</kbd> ${esc(study.cards[k].back)}</button>`).join("")}</div>
+    <div id="conf-slot"></div><p class="hint" id="test-note" hidden></p></div>
+    <div class="btn-row" id="test-btns"></div>` + KEYS_HINT;
+  let chosen = null;
+  document.querySelectorAll(".mc-opt").forEach(btn => btn.addEventListener("click", () => {
+    if (chosen !== null) return;
+    chosen = +btn.dataset.k; btn.classList.add("chosen");
+    document.querySelectorAll(".mc-opt").forEach(b => { b.disabled = true; });
+    $("conf-slot").innerHTML = CONF_BUTTONS;
+    document.querySelectorAll("[data-conf]").forEach(cb => cb.addEventListener("click", () => resolve(cb.dataset.conf)));
+  }));
+  const resolve = conf => {
+    $("conf-slot").innerHTML = "";
+    const ok = chosen === i;
+    document.querySelectorAll(".mc-opt").forEach(b => { if (+b.dataset.k === i) b.classList.add("right"); if (+b.dataset.k === chosen && !ok) b.classList.add("wrong"); });
+    traceAnswer(card, ok, conf, "mc"); recordConf(conf, ok);
+    if (ok) { card.right++; card.sRight++; study.right++; if (conf !== "guess") card.score = Math.max(card.score, 2); else card.score = Math.max(card.score, 1); }
+    else { card.wrong++; card.sWrong++; study.wrong++; card.score = 1; if (conf === "sure") { card.oops++; card.sOops++; } }
+    const note = $("test-note"); note.hidden = false; note.className = ok ? "hint ok-note" : "error";
+    note.textContent = ok ? (conf === "guess" ? "Right, but you guessed, so you'll pick this one again before typing it." : "Correct. Next time you'll type this one from memory.")
+                          : (conf === "sure" ? "Not quite, and you were sure. Confident mistakes are worth extra practice, so this card comes back soon." : "Not quite. The right answer is highlighted.");
+    showNext(); renderStudySide();
+  };
+  renderStudySide();
+}
+
+/* Typed answer: type it, say how sure you were, then check. Right and not guessed = mastered. */
+function typedTest(card, head) {
+  const tc = typingCard(card, study.id);
+  $("stage").innerHTML = head(card.score >= 3 ? "A quick check on a card you've mastered, to keep it fresh." : "You picked this one correctly before. Now type it from memory: recalling it yourself makes it stick.") +
+    `<form class="flash" id="type-form"><span class="tag">${tc.ask}</span><div class="front">${esc(tc.prompt)}</div>
+      <label for="typed" class="label">Your answer</label>
+      <input id="typed" autocomplete="off" autocapitalize="off" spellcheck="false" />
+      <div id="conf-slot"></div><p class="hint" id="test-note" hidden></p></form>
+    <div class="btn-row" id="test-btns"><button id="type-check" form="type-form" type="submit">Check</button><button class="ghost" id="type-idk" type="button">I can't remember</button></div>` + KEYS_HINT;
+  let verdict = null;
+  const resolve = conf => {
+    $("conf-slot").innerHTML = "";
+    const ok = verdict !== "wrong";
+    traceAnswer(card, ok, conf, "typed"); if (conf !== "dont") recordConf(conf, ok);
+    const wasMastered = card.score >= 3;
+    if (ok) { card.right++; card.sRight++; study.right++;
+      if (conf === "guess") card.score = Math.max(card.score, 2); else { card.score = 3; card.unsure = conf === "unsure"; } }
+    else { card.wrong++; card.sWrong++; study.wrong++; card.score = 1; if (conf === "sure") { card.oops++; card.sOops++; } }
+    const note = $("test-note"); note.hidden = false; note.className = ok ? "hint ok-note" : "error";
+    const fix = verdict === "accent" ? ` Watch the accents: ${tc.answer}.` : verdict === "typo" ? ` Check the spelling: ${tc.answer}.` : "";
+    note.textContent = !ok ? (conf === "sure" ? `The answer is: ${tc.answer}. You were sure, so this card comes back soon.` : `The answer is: ${tc.answer}. You'll see this card again soon.`)
+      : conf === "guess" ? `Right, but you guessed, so you'll type it once more before it counts.${fix}`
+      : conf === "unsure" ? `Correct. Mastered, and since you weren't sure it comes back tomorrow.${fix}` : `Correct. This card is now mastered.${fix}`;
+    if (ok && card.score >= 3 && !wasMastered) celebrate(card);
+    showNext(); renderStudySide();
+  };
+  $("type-form").addEventListener("submit", e => {
+    e.preventDefault();
+    if (verdict !== null) return;
+    if (!$("typed").value.trim()) { $("typed").focus(); return; }
+    verdict = checkTyped($("typed").value, tc.answer);
+    $("typed").disabled = true; $("test-btns").innerHTML = "";
+    $("conf-slot").innerHTML = CONF_BUTTONS;
+    document.querySelectorAll("[data-conf]").forEach(cb => cb.addEventListener("click", () => resolve(cb.dataset.conf)));
+    $("typed").blur(); document.querySelector("[data-conf]").focus();
+  });
+  $("type-idk").addEventListener("click", () => { if (verdict !== null) return; verdict = "wrong"; $("typed").disabled = true; resolve("dont"); });
+  $("typed").focus();
   renderStudySide();
 }
 
@@ -1276,59 +1436,72 @@ function renderStudySide() {
   const top = b.indexOf(Math.max(...b));
   $("sbelief").innerHTML = NAMES.map((n, k) => `<div class="brow ${study && study.t >= 3 && k === top ? "actual" : ""}"><span>${n}: ${PROFILES[n].label}</span>` +
     `<span class="btrack"><span class="bfill" style="display:block;width:${(100 * b[k]).toFixed(1)}%"></span></span><span class="bpct">${Math.round(100 * b[k])}%</span></div>`).join("");
-  $("sstep").textContent = `${study ? study.t : 0} / ${STUDY_STEPS}`;
+  $("sstep").textContent = `${study ? study.t : 0} / ${study ? study.len : store("memorylab-length") || 30}`;
   $("sbreaks").textContent = study ? String(study.breaks) : "0";
-  const cards = study ? study.cards : (deckChoice === "own" || !DECKS[deckChoice] ? [] : loadDeck(deckChoice).cards);
+  const cards = study ? study.cards : (deckChoice === "own" ? loadDeck("own").cards : loadDeck(deckChoice).cards);
   $("deck-label").textContent = `Cards · ${study ? study.name : deckName(deckChoice)}`;
-  $("deck-list").innerHTML = cards.length ? cards.map(c => `<div><span>${esc(c.front)}</span><span class="dots" title="${["Not seen yet", "Seen", "Picked correctly", "Typed correctly: mastered"][c.score]}">${"<b>●</b>".repeat(Math.max(0, c.score - 1))}${"○".repeat(2 - Math.max(0, c.score - 1))}</span></div>`).join("")
-    : `<p class="hint">Your cards appear here once you start.</p>`;
+  $("deck-list").innerHTML = cards.length ? cards.map((c, i) => {
+    const filled = Math.max(0, c.score - 1);
+    return `<div class="${study && study.cur === i ? "current" : ""}"><span>${esc(c.front)}</span>` +
+      `<span class="pk" title="Knowledge estimate">${c.score ? Math.round(100 * c.pk) + "%" : ""}</span>` +
+      `<span class="dots ${c.justMastered ? "pop" : ""}" title="${["Not seen yet", "Seen", "Picked correctly", "Typed correctly: mastered"][c.score]}">${"<b>●</b>".repeat(filled)}${"○".repeat(2 - filled)}</span></div>`;
+  }).join("") : `<p class="hint">Your cards appear here once you start.</p>`;
+  if (study) study.cards.forEach(c => { c.justMastered = false; });
 }
 
 /* ---- End-of-session report ---- */
 const PROFILE_NOTE = {
-  A: "Your focus stayed fairly steady, so it leaned on recall questions, which teach fastest when you're focused.",
-  B: "Your focus moved around, so it used review more often. Review still works when attention dips, while recall does not.",
+  A: "Your focus stayed fairly steady, so it leaned on tests, which teach fastest when you're focused.",
+  B: "Your focus moved around, so it used review more often. Review still works when attention dips, while tests do not.",
   C: "You reported getting tired quickly, so it suggested breaks earlier to keep the next cards effective.",
 };
 function showSummary() {
   clearInterval(breakTimer);
   schedule();
+  const done = study.cards.every(c => c.score >= 3);
   const top = study.b.indexOf(Math.max(...study.b)), n = NAMES[top];
   const total = study.right + study.wrong, mastered = study.cards.filter(c => c.score >= 3).length;
   study.sessions = [...study.sessions, { date: new Date().toISOString().slice(0, 10), mastered, total: study.cards.length,
     accuracy: total ? Math.round(100 * study.right / total) : null, profile: n }].slice(-10);
   saveDeck();
   store("memorylab-profile", study.b);
+  const oops = study.cards.filter(c => c.sOops > 0);
   const weak = study.cards.filter(c => c.sWrong > 0 || (c.score > 0 && c.score < 3))
-    .sort((x, y) => (y.sWrong - x.sWrong) || (x.score - y.score)).slice(0, 5);
+    .sort((x, y) => (y.sOops - x.sOops) || (y.sWrong - x.sWrong) || (x.pk - y.pk)).slice(0, 5);
   const now = Date.now(), dueTomorrow = study.cards.filter(c => c.score > 0 && c.due - now <= DAY).length;
   const nextDue = study.cards.filter(c => c.score > 0).map(c => c.due).sort((x, y) => x - y)[0];
   const when = !nextDue || nextDue - now <= 0 ? "now" : nextDue - now <= DAY * 1.01 ? "tomorrow" : `in ${Math.round((nextDue - now) / DAY)} days`;
-  const [rv, rc, br] = study.counts;
+  const [rv, rc, br] = study.counts, pl = (x, w) => `${x} ${w}${x === 1 ? "" : "s"}`;
+  const cal = Object.entries({ sure: "Sure", unsure: "Unsure", guess: "Guessed" }).filter(([k]) => study.calib[k][1] > 0)
+    .map(([k, label]) => `<div><span class="label">${label}</span><div class="stat-value">${Math.round(100 * study.calib[k][0] / study.calib[k][1])}%</div><span class="hint">right, ${pl(study.calib[k][1], "answer")}</span></div>`).join("");
   $("stage").innerHTML = `
     <div class="flash report"><span class="tag">Session report · ${esc(study.name)}</span>
+      ${done ? `<div class="celebrate big"><span class="star" aria-hidden="true">★</span> You mastered the whole deck.</div>` : ""}
       <p class="big-guess">You studied most like ${n}: ${PROFILES[n].label.toLowerCase()} (${Math.round(100 * study.b[top])}%).</p>
       <div class="summary-grid">
-        <div><span class="label">Cards mastered</span><div class="stat-value">${mastered} / ${study.cards.length}</div></div>
-        <div><span class="label">Quiz accuracy</span><div class="stat-value">${total ? Math.round(100 * study.right / total) + "%" : "–"}</div></div>
-        <div><span class="label">Mastery</span><div class="stat-value">${study.startMastery} → ${deckMastery()}</div></div>
+        <div><span class="label">Cards mastered</span><div class="stat-value">${mastered} / ${study.cards.length}</div><span class="hint">${study.mastered} this session</span></div>
+        <div><span class="label">Test accuracy</span><div class="stat-value">${total ? Math.round(100 * study.right / total) + "%" : "–"}</div><span class="hint">${pl(total, "question")}</span></div>
+        <div><span class="label">Mastery</span><div class="stat-value">${study.startMastery} → ${deckMastery()}</div><span class="hint">out of 4</span></div>
         <div><span class="label">Breaks taken</span><div class="stat-value">${study.breaks}</div><span class="hint">${study.skipped} skipped</span></div>
       </div>
       <div class="chart-box" style="aspect-ratio: 16 / 6; min-height: 190px"><canvas id="study-chart" role="img" aria-label="Your mastery, fatigue and attention over the session, with the tutor's action at each step"></canvas></div>
       <div class="legend line-key"><span style="--c: var(--ink)">mastery (0–4)</span><span class="dash" style="--c: var(--warn)">fatigue</span><span class="dot" style="--c: var(--good)">attention</span>
         <span><span class="chip a0">Review</span></span><span><span class="chip a1">Recall</span></span><span><span class="chip a2">Break</span></span></div>
+      ${cal ? `<div><h3>How well your confidence matched your answers</h3><div class="summary-grid">${cal}</div>
+        <p class="hint">Ideally "Sure" answers are nearly always right and "Guessed" ones less often. ${oops.length ? `You were sure but wrong on ${pl(oops.length, "card")}; those come back first.` : "You had no confident mistakes."}</p></div>` : ""}
       <div class="report-cols">
-        <div><h3>What the tutor did for you</h3><p>It chose review ${rv} time${rv === 1 ? "" : "s"}, recall ${rc} time${rc === 1 ? "" : "s"} and ${br} break${br === 1 ? "" : "s"}. ${PROFILE_NOTE[n]}</p></div>
-        <div><h3>Cards to work on</h3>${weak.length ? `<ul class="weak">${weak.map(c => `<li><strong>${esc(c.front)}</strong>: ${esc(c.back)}</li>`).join("")}</ul>` : `<p>None. Every card you were quizzed on, you got right.</p>`}</div>
+        <div><h3>What the tutor did for you</h3><p>It chose ${pl(rv, "review")}, ${pl(rc, "test")} and ${pl(br, "break")}. ${PROFILE_NOTE[n]}</p></div>
+        <div><h3>Cards to work on</h3>${weak.length ? `<ul class="weak">${weak.map(c => `<li><strong>${esc(c.front)}</strong>: ${esc(c.back)}${c.sOops ? ' <span class="oops">sure but wrong</span>' : ""}</li>`).join("")}</ul>` : `<p>None. Every card you were tested on, you got right.</p>`}</div>
       </div>
-      <p class="hint">Your progress is saved in this browser. ${dueTomorrow} card${dueTomorrow === 1 ? "" : "s"} will be due for review by tomorrow, and your next review is ${when}. Mastered cards come back after 1, 3, then 7 days.</p>
+      <p class="hint">Your progress is saved in this browser. ${when === "now" ? "Cards you haven't mastered yet are ready to practise again any time" : `Your next review is ${when}`}, and ${pl(dueTomorrow, "card")} will be due by tomorrow. Mastered cards come back after 1, 3, then 7 days (or the next day if you weren't sure).</p>
       ${study.sessions.length > 1 ? `<div class="history"><h3>Your sessions on this deck</h3><table><thead><tr><th>Date</th><th>Mastered</th><th>Accuracy</th><th>Studied like</th></tr></thead><tbody>${
         study.sessions.slice().reverse().map(x => `<tr><td class="num">${x.date}</td><td class="num">${x.mastered} / ${x.total}</td><td class="num">${x.accuracy === null ? "–" : x.accuracy + "%"}</td><td>${x.profile}</td></tr>`).join("")}</tbody></table></div>` : ""}
       <p class="hint">The profile match compares how your answers, energy and focus changed with how each simulated student behaves. It is a rough match, not an assessment.</p></div>
-    <div class="btn-row"><button id="s-more">Study 30 more steps</button><button class="ghost" id="s-new">Choose another deck</button></div>`;
+    <div class="btn-row"><button id="s-more" data-primary>Study ${study.len} more steps</button><button class="ghost" id="s-new">Choose another deck</button></div>`;
   $("s-more").addEventListener("click", () => {
     const { cards, sessions } = loadDeck(study.id);
-    Object.assign(study, { cards, sessions, t: 0, breaks: 0, skipped: 0, right: 0, wrong: 0, history: [], counts: [0, 0, 0], checked: true });
+    Object.assign(study, { cards, sessions, t: 0, breaks: 0, skipped: 0, right: 0, wrong: 0, recent: [], history: [], counts: [0, 0, 0],
+                           reviewRun: 0, cooldown: 0, afterBreak: false, mastered: 0, checked: true, calib: { sure: [0, 0], unsure: [0, 0], guess: [0, 0] } });
     study.startMastery = deckMastery();
     checkIn("Ready for more? How are you feeling?");
   });
@@ -1364,6 +1537,21 @@ function drawStudyChart() {
   g.fillStyle = muted; g.textAlign = "center"; g.textBaseline = "top";
   for (let i = 0; i <= n; i += 5) g.fillText(String(i), X(i), sy + stripH + 6);
 }
+
+/* ---- Keyboard shortcuts (only while studying, never while typing an answer) ---- */
+document.addEventListener("keydown", e => {
+  if (!study || e.metaKey || e.ctrlKey || e.altKey) return;
+  const tag = (e.target.tagName || "").toLowerCase();
+  if (tag === "input" || tag === "textarea" || tag === "select") return;
+  const stage = $("stage"), k = e.key.toLowerCase();
+  const click = sel => { const el = stage.querySelector(sel); if (el && !el.disabled) { e.preventDefault(); el.click(); return true; } return false; };
+  if (/^[1-4]$/.test(k)) { const opts = stage.querySelectorAll(".mc-opt"); const b = opts[+k - 1]; if (b && !b.disabled) { e.preventDefault(); b.click(); } return; }
+  if (k === "s") return void click('[data-conf="sure"]');
+  if (k === "u") return void click('[data-conf="unsure"]');
+  if (k === "g") return void click('[data-conf="guess"]');
+  if (k === "b") return void click("#b-skip");
+  if (k === "enter" && tag !== "button") return void click("[data-primary]");
+});
 
 /* ---------- Wiring ---------- */
 function selectProfile(n) {
