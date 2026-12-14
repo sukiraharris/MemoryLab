@@ -187,6 +187,39 @@ code { font-family: var(--font-data); font-size: 13px; background: var(--wine-so
 footer { font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 16px; display: flex; flex-wrap: wrap; gap: 8px 24px; }
 footer a { color: var(--wine); }
 
+/* Study for real */
+.study { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 320px); gap: 24px; align-items: start; }
+@media (max-width: 820px) { .study { grid-template-columns: minmax(0, 1fr); } }
+.card-stage { min-height: 360px; display: grid; gap: 16px; align-content: start; }
+.decision { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.decision .chip { font-size: 13px; padding: 4px 12px; }
+.decision p { margin: 0; color: var(--muted); font-size: 14px; flex: 1 1 240px; }
+.flash { border: 1px solid var(--line); border-radius: 14px; background: var(--paper); padding: 28px 24px; min-height: 200px;
+  display: grid; gap: 14px; align-content: center; }
+.flash .front { font-family: var(--font-display); font-size: clamp(22px, 3.4vw, 30px); line-height: 1.2; text-wrap: balance; }
+.flash .back { font-size: 17px; border-top: 1px dashed var(--line); padding-top: 14px; }
+.flash .tag { font-family: var(--font-data); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn-row button { flex: 1 1 140px; }
+button.good { background: var(--good); border-color: var(--good); }
+.choice-group { display: grid; gap: 6px; }
+.choices { display: flex; gap: 6px; flex-wrap: wrap; }
+.choices button { flex: 1 1 90px; background: transparent; color: var(--wine); padding: 8px 10px; font-size: 14px; }
+.choices button[aria-pressed="true"] { background: var(--wine); color: var(--panel); }
+.timer { font-family: var(--font-data); font-size: 44px; font-variant-numeric: tabular-nums; }
+textarea { font: 14px/1.5 var(--font-data); color: var(--ink); background: var(--paper); border: 1px solid var(--line);
+  border-radius: 6px; padding: 10px; width: 100%; min-height: 150px; resize: vertical; }
+textarea:focus-visible { outline: 2px solid var(--wine); outline-offset: 2px; }
+.hint { font-size: 13px; color: var(--muted); margin: 0; }
+.error { font-size: 13px; color: var(--wine); margin: 0; }
+.deck-list { display: grid; gap: 4px; max-height: 180px; overflow: auto; font-size: 13px; }
+.deck-list div { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.dots { font-family: var(--font-data); color: var(--muted); letter-spacing: 2px; }
+.dots b { color: var(--good); font-weight: 400; }
+.summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 16px; }
+.summary-grid .stat-value { font-size: 26px; }
+.big-guess { font-family: var(--font-display); font-size: 22px; color: var(--wine); margin: 0; }
+
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
@@ -195,12 +228,42 @@ footer a { color: var(--wine); }
   <header>
     <span class="eyebrow">CS 4100 · Sukira Harris · Reinforcement learning</span>
     <h1>MemoryLab</h1>
-    <p class="lede">An AI tutor decides, step by step, whether a student should review, practise active recall, or take a break. Three simulated students learn differently, and the question is whether <em>each one needs a different study strategy.</em></p>
+    <p class="lede">An AI tutor decides, step by step, whether you should review, test yourself, or take a break. Study a real deck with it below, then see how it was trained: three simulated students who learn differently, and the question of whether <em>each one needs a different study strategy.</em></p>
   </header>
+
+  <section aria-labelledby="study-h">
+    <div class="section-head">
+      <h2 id="study-h">Study for real</h2>
+      <p>Study a deck of flashcards with the adaptive tutor. After every card it decides whether you should review, test yourself, or take a break, based on your answers and quick check-ins on how you feel. It also works out which of the three student profiles you study most like.</p>
+    </div>
+    <div class="study">
+      <div class="panel card-stage" id="stage" aria-live="polite"></div>
+      <div class="panel" id="study-side">
+        <div class="meters">
+          <div class="meter mastery"><span class="label">Mastery</span><div class="pips" id="spip-m"></div><span class="meter-val" id="sval-m"></span></div>
+          <div class="meter fatigue"><span class="label">Fatigue</span><div class="pips" id="spip-f"></div><span class="meter-val" id="sval-f"></span></div>
+          <div class="meter attention"><span class="label">Attention</span><div class="pips" id="spip-a"></div><span class="meter-val" id="sval-a"></span></div>
+        </div>
+        <div class="field">
+          <span class="label">You study most like</span>
+          <div class="belief-rows" id="sbelief"></div>
+        </div>
+        <div class="field">
+          <span class="label" id="deck-label">Cards</span>
+          <div class="deck-list" id="deck-list"></div>
+          <p class="hint"><span style="color:var(--good)">●</span> = answered correctly in a row (three means mastered)</p>
+        </div>
+        <div class="status">
+          <div><span class="label">Step</span><div class="stat-value" id="sstep">0 / 30</div></div>
+          <div><span class="label">Breaks</span><div class="stat-value" id="sbreaks">0</div></div>
+        </div>
+      </div>
+    </div>
+  </section>
 
   <section aria-labelledby="session-h">
     <div class="section-head">
-      <h2 id="session-h">Run a study session</h2>
+      <h2 id="session-h">Run a simulated session</h2>
       <p>A session lasts 30 steps. Play the tutor yourself, or hand the session to one of the tutors and watch what it does.</p>
     </div>
 
@@ -832,6 +895,200 @@ function drawChart() {
   g.fillText(`student ${current} · reward per session · training sessions →`, pad.l + 6, pad.t);
 }
 
+/* ---------- Study for real ---------- */
+const CS4100_DECK = [
+  ["Markov Decision Process (MDP)", "A model of sequential decisions: states, actions, transition probabilities P(s' | s, a), rewards R and a discount factor γ."],
+  ["Markov property", "The next state depends only on the current state and action, not on the history before it."],
+  ["Policy π", "A rule that maps each state to an action, or to a probability distribution over actions."],
+  ["Value function V^π(s)", "The expected discounted sum of future rewards from state s when following policy π."],
+  ["Q-value Q(s, a)", "The expected discounted return from taking action a in state s and then acting optimally (or following π)."],
+  ["Discount factor γ", "A number between 0 and 1 that weights future rewards. A smaller γ makes the agent care more about immediate reward."],
+  ["Bellman optimality equation", "V*(s) = max over a of Σ P(s' | s, a) [R(s, a, s') + γ V*(s')]."],
+  ["Value iteration", "Apply the Bellman optimality update to every state repeatedly until the values converge, then act greedily."],
+  ["Policy iteration", "Alternate policy evaluation (compute V^π) and policy improvement (act greedily on V^π) until the policy stops changing."],
+  ["Q-learning update", "Q(s, a) ← Q(s, a) + α [r + γ max over a' of Q(s', a') − Q(s, a)]. Model-free and off-policy."],
+  ["Learning rate α", "How far each update moves the estimate toward the new target."],
+  ["Epsilon-greedy", "With probability ε take a random action (explore); otherwise take the best-known action (exploit)."],
+  ["Exploration vs exploitation", "The trade-off between trying actions to gather information and using the action currently believed best."],
+  ["Model-based vs model-free RL", "Model-based methods use or learn P and R to plan; model-free methods learn values or policies directly from experience."],
+  ["POMDP", "An MDP whose state is not directly observed. The agent acts on a belief: a probability distribution over states."],
+  ["Bayes' rule", "P(H | E) = P(E | H) P(H) / P(E). Updates a prior belief after seeing evidence."],
+];
+const STUDY_STEPS = 30, CHECKIN_EVERY = 5, BREAK_SECONDS = 60;
+let study = null, breakTimer = null;
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function parseCards(text) {
+  const out = [];
+  for (const raw of text.split(/\n/)) {
+    const line = raw.trim(); if (!line) continue;
+    const m = line.match(/^(.+?)\s*(?:\t| — | – | - |:\s|=\s)\s*(.+)$/);
+    if (m) out.push([m[1].trim(), m[2].trim()]);
+  }
+  return out;
+}
+function loadSaved() { try { return localStorage.getItem("memorylab-cards") || ""; } catch (e) { return ""; } }
+function saveCards(t) { try { localStorage.setItem("memorylab-cards", t); } catch (e) {} }
+
+function deckMastery() {
+  const avg = study.cards.reduce((x, c) => x + c.score, 0) / study.cards.length;
+  return Math.min(4, Math.round(4 * avg / 3));
+}
+function studyState() { return idx(deckMastery(), study.f, study.a); }
+
+function showStart() {
+  clearInterval(breakTimer);
+  const saved = loadSaved();
+  $("stage").innerHTML = `
+    <div class="flash"><span class="tag">Ready to study</span>
+      <div class="front">Pick a deck and the tutor will guide you through 30 steps.</div></div>
+    <div class="field"><label for="deck-choice">Deck</label>
+      <select id="deck-choice"><option value="cs4100">CS 4100: reinforcement learning (16 cards)</option><option value="own">My own cards</option></select></div>
+    <div class="field" id="own-wrap" hidden>
+      <label for="own-cards">Paste your notes, one card per line: term — definition</label>
+      <textarea id="own-cards" placeholder="Mitochondria — the organelle that produces ATP&#10;Osmosis: movement of water across a membrane">${esc(saved)}</textarea>
+      <p class="hint">Separate the term and definition with a dash, a colon or a tab. At least 4 cards.</p>
+      <p class="error" id="own-error" hidden></p>
+    </div>
+    <div class="btn-row"><button id="study-start">Start studying</button></div>`;
+  $("deck-choice").addEventListener("change", e => { $("own-wrap").hidden = e.target.value !== "own"; });
+  $("study-start").addEventListener("click", startStudy);
+  renderStudySide();
+}
+
+function startStudy() {
+  let pairs = CS4100_DECK, name = "CS 4100";
+  if ($("deck-choice").value === "own") {
+    const text = $("own-cards").value; pairs = parseCards(text); name = "My cards";
+    if (pairs.length < 4) { $("own-error").hidden = false; $("own-error").textContent = `Found ${pairs.length} card${pairs.length === 1 ? "" : "s"}. Add at least 4 lines like "term — definition".`; return; }
+    saveCards(text);
+  }
+  study = { name, cards: pairs.map(([front, back]) => ({ front, back, score: 0 })), t: 0, f: 0, a: 2,
+            b: [1 / 3, 1 / 3, 1 / 3], breaks: 0, skipped: 0, right: 0, wrong: 0, lastCard: -1 };
+  checkIn("Before you start: how are you feeling?");
+}
+
+function checkIn(title) {
+  clearInterval(breakTimer);
+  const opts = (name, labels, cur) => `<div class="choices" role="group" aria-label="${name}">` +
+    labels.map((l, i) => `<button data-ci-${name}="${i}" aria-pressed="${i === cur}">${l}</button>`).join("") + `</div>`;
+  $("stage").innerHTML = `
+    <div class="flash"><span class="tag">Quick check-in</span><div class="front">${title}</div>
+      <div class="choice-group"><span class="label">Energy</span>${opts("fat", ["Fresh", "Getting tired", "Tired"], study.f)}</div>
+      <div class="choice-group"><span class="label">Focus</span>${opts("att", ["Distracted", "Okay", "Focused"], study.a)}</div></div>
+    <div class="btn-row"><button id="ci-go">Continue</button></div>`;
+  document.querySelectorAll("[data-ci-fat]").forEach(b => b.addEventListener("click", () => { study.pf = +b.dataset.ciFat; document.querySelectorAll("[data-ci-fat]").forEach(x => x.setAttribute("aria-pressed", String(x === b))); }));
+  document.querySelectorAll("[data-ci-att]").forEach(b => b.addEventListener("click", () => { study.pa = +b.dataset.ciAtt; document.querySelectorAll("[data-ci-att]").forEach(x => x.setAttribute("aria-pressed", String(x === b))); }));
+  study.pf = study.f; study.pa = study.a;
+  $("ci-go").addEventListener("click", () => { study.f = study.pf; study.a = study.pa; renderStudySide(); nextStep(); });
+  renderStudySide();
+}
+
+const REASON = {
+  0: (m, f, a) => m === 0 ? "You haven't learned much of this deck yet, so reading the answer builds knowledge fastest." :
+                 a < 2 ? "Your focus is lower, and testing yourself works poorly when distracted, so read this one." :
+                 "Reading this card builds knowledge without much strain.",
+  1: () => "You're focused and already know some cards, so testing yourself teaches fastest.",
+  2: (m, f) => f > 0 ? "You're getting tired. A short rest now keeps the next cards effective." :
+                       "Your focus has dropped. A short rest helps it recover.",
+};
+
+function pickCard(act) {
+  const cards = study.cards;
+  let pool = cards.map((c, i) => i);
+  if (act === RECALL) { const seen = pool.filter(i => cards[i].score > 0 && cards[i].score < 3); if (seen.length) pool = seen; else { const any = pool.filter(i => cards[i].score > 0); if (any.length) pool = any; } }
+  else { const weak = pool.filter(i => cards[i].score < 3); if (weak.length) pool = weak; }
+  if (pool.length > 1) pool = pool.filter(i => i !== study.lastCard);
+  const minScore = Math.min(...pool.map(i => cards[i].score));
+  const lowest = pool.filter(i => cards[i].score === minScore);
+  return lowest[Math.floor(Math.random() * lowest.length)];
+}
+
+function nextStep() {
+  if (study.t >= STUDY_STEPS) return showSummary();
+  if (study.t > 0 && study.t % CHECKIN_EVERY === 0 && !study.checked) { study.checked = true; return checkIn("How are you doing?"); }
+  study.checked = false;
+  const s = studyState(), act = adaptiveAction(s, study.b);
+  const [m, f, a] = STATES[s];
+  study.s = s; study.act = act;
+  const head = `<div class="decision"><span class="chip a${act}">${ACT_NAME[act]}</span><p>${REASON[act](m, f, a)}</p></div>`;
+  if (act === BREAK) {
+    let left = BREAK_SECONDS;
+    $("stage").innerHTML = head + `<div class="flash"><span class="tag">Break</span><div class="front">Look away from the screen, stretch, get some water.</div>
+      <div class="timer" id="btimer">1:00</div></div>
+      <div class="btn-row"><button id="b-done" class="ghost">I'm back</button><button id="b-skip" class="ghost">Skip the break</button></div>`;
+    clearInterval(breakTimer);
+    breakTimer = setInterval(() => { left--; const el = $("btimer"); if (!el) return clearInterval(breakTimer);
+      el.textContent = `${Math.floor(Math.max(left, 0) / 60)}:${String(Math.max(left, 0) % 60).padStart(2, "0")}`;
+      if (left <= 0) { clearInterval(breakTimer); el.textContent = "Done"; } }, 1000);
+    $("b-done").addEventListener("click", () => { study.breaks++; finishStep(); study.checked = true; checkIn("Welcome back. How do you feel now?"); });
+    $("b-skip").addEventListener("click", () => { study.skipped++; finishStep(); nextStep(); });
+    return;
+  }
+  const i = pickCard(act), card = study.cards[i];
+  study.lastCard = i;
+  if (act === REVIEW) {
+    $("stage").innerHTML = head + `<div class="flash"><span class="tag">Read and remember</span><div class="front">${esc(card.front)}</div><div class="back">${esc(card.back)}</div></div>
+      <div class="btn-row"><button id="r-next">Got it, next</button></div>`;
+    $("r-next").addEventListener("click", () => { if (card.score === 0) card.score = 1; finishStep(); nextStep(); });
+  } else {
+    $("stage").innerHTML = head + `<div class="flash"><span class="tag">Answer in your head, then check</span><div class="front">${esc(card.front)}</div><div class="back" id="q-back" hidden>${esc(card.back)}</div></div>
+      <div class="btn-row" id="q-btns"><button id="q-show">Show answer</button></div>`;
+    $("q-show").addEventListener("click", () => {
+      $("q-back").hidden = false;
+      $("q-btns").innerHTML = `<button class="good" id="q-yes">I got it right</button><button class="ghost" id="q-no">I didn't</button>`;
+      $("q-yes").addEventListener("click", () => { card.score = Math.min(3, Math.max(card.score, 1) + 1); study.right++; finishStep(); nextStep(); });
+      $("q-no").addEventListener("click", () => { card.score = 1; study.wrong++; finishStep(); nextStep(); });
+    });
+  }
+  renderStudySide();
+}
+
+/* Real people do not follow the simulator exactly, so the likelihood is smoothed before the Bayes update. */
+function finishStep() {
+  if (study.act === BREAK) { study.f = Math.max(0, study.f - 1); study.a = Math.min(2, study.a + 1); }
+  const s2 = studyState();
+  const nb = NAMES.map((n, k) => study.b[k] * (0.8 * model[n].mdp.P[(study.s * 3 + study.act) * NS + s2] + 0.2 / NS));
+  const z = nb.reduce((x, y) => x + y, 0);
+  study.b = nb.map(x => x / z);
+  study.t++;
+  renderStudySide();
+}
+
+function renderStudySide() {
+  const m = study ? deckMastery() : 0, f = study ? study.f : 0, a = study ? study.a : 2, b = study ? study.b : [1 / 3, 1 / 3, 1 / 3];
+  pips("spip-m", m, 4); pips("spip-f", f, 2); pips("spip-a", a, 2);
+  $("sval-m").textContent = `${m} / 4`; $("sval-f").textContent = ["fresh", "tiring", "tired"][f]; $("sval-a").textContent = ["low", "medium", "high"][a];
+  const top = b.indexOf(Math.max(...b));
+  $("sbelief").innerHTML = NAMES.map((n, k) => `<div class="brow ${study && study.t >= 3 && k === top ? "actual" : ""}"><span>${n}: ${PROFILES[n].label}</span>` +
+    `<span class="btrack"><span class="bfill" style="display:block;width:${(100 * b[k]).toFixed(1)}%"></span></span><span class="bpct">${Math.round(100 * b[k])}%</span></div>`).join("");
+  $("sstep").textContent = `${study ? study.t : 0} / ${STUDY_STEPS}`;
+  $("sbreaks").textContent = study ? String(study.breaks) : "0";
+  const cards = study ? study.cards : CS4100_DECK.map(([front]) => ({ front, score: 0 }));
+  $("deck-label").textContent = `Cards · ${study ? study.name : "CS 4100"}`;
+  $("deck-list").innerHTML = cards.map(c => `<div><span>${esc(c.front)}</span><span class="dots">${"<b>●</b>".repeat(Math.max(0, c.score - 1))}${"○".repeat(3 - Math.max(0, c.score - 1))}</span></div>`).join("");
+}
+
+function showSummary() {
+  clearInterval(breakTimer);
+  const mastered = study.cards.filter(c => c.score >= 3).length, total = study.right + study.wrong;
+  const top = study.b.indexOf(Math.max(...study.b)), n = NAMES[top];
+  $("stage").innerHTML = `
+    <div class="flash"><span class="tag">Session complete</span>
+      <p class="big-guess">You studied most like ${n}: ${PROFILES[n].label.toLowerCase()} (${Math.round(100 * study.b[top])}%).</p>
+      <div class="summary-grid">
+        <div><span class="label">Cards mastered</span><div class="stat-value">${mastered} / ${study.cards.length}</div></div>
+        <div><span class="label">Recall accuracy</span><div class="stat-value">${total ? Math.round(100 * study.right / total) + "%" : "–"}</div></div>
+        <div><span class="label">Breaks taken</span><div class="stat-value">${study.breaks}</div></div>
+        <div><span class="label">Breaks skipped</span><div class="stat-value">${study.skipped}</div></div>
+      </div>
+      <p class="hint">The profile guess compares how your answers, energy and focus changed with how each simulated student behaves. It is a rough match, not an assessment.</p></div>
+    <div class="btn-row"><button id="s-more">Study 30 more steps</button><button class="ghost" id="s-new">Choose another deck</button></div>`;
+  $("s-more").addEventListener("click", () => { study.t = 0; study.checked = true; checkIn("Ready for more? How are you feeling?"); });
+  $("s-new").addEventListener("click", () => { study = null; showStart(); });
+  renderStudySide();
+}
+
 /* ---------- Wiring ---------- */
 function selectProfile(n) {
   current = n;
@@ -850,7 +1107,7 @@ $("retrain").addEventListener("click", () => startTraining(current, true));
 window.addEventListener("resize", drawChart);
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { drawChart(); renderTransfer(); });
 
-renderGrids(); renderTransfer(); selectProfile("A");
+renderGrids(); renderTransfer(); selectProfile("A"); showStart();
 </script>
 </body>
 </html>
