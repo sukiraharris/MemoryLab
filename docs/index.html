@@ -499,6 +499,7 @@ kbd { font-family: var(--font-data); font-size: 11px; border: 1px solid var(--li
 
   <footer>
     <span>MemoryLab · CS 4100 final project, Northeastern University, Fall 2026</span>
+    <span>Version 9 · 14 Dec 2026</span>
     <a href="https://github.com/sukiraharris/MemoryLab" target="_blank" rel="noopener">Code on GitHub</a>
   </footer>
 </div>
@@ -1143,7 +1144,7 @@ function startStudy() {
   study = { id, name: deckName(id), cards, sessions, len, t: 0, f: 0, a: 2,
             b: prof ? prof.map(p => 0.5 * p + 0.5 / 3) : [1 / 3, 1 / 3, 1 / 3],
             breaks: 0, skipped: 0, right: 0, wrong: 0, recent: [], history: [], counts: [0, 0, 0],
-            reviewRun: 0, cooldown: 0, afterBreak: false, newNext: true, typedNext: false, mastered: 0,
+            reviewRun: 0, cooldown: 0, afterBreak: false, mastered: 0,
             calib: { sure: [0, 0], unsure: [0, 0], guess: [0, 0] } };
   study.startMastery = deckMastery();
   buddyGone = false;
@@ -1187,9 +1188,10 @@ const REASON = {
                  a < 2 ? "Your focus is lower, and testing yourself works poorly when distracted, so read this one." :
                  "Reading this card builds knowledge without much strain.",
   1: () => "You're focused and already know some cards, so testing yourself teaches fastest.",
-  2: (m, f) => m === 4 ? "You know most of this deck. A short rest before the last cards." :
-               f > 0 ? "You're getting tired. A short rest now keeps the next cards effective." :
-                       "Your focus has dropped. A short rest helps it recover.",
+  2: (m, f, a) => m === 4 ? "You know most of this deck. A short rest before the last cards." :
+                  f > 0 ? "You're getting tired. A short rest now keeps the next cards effective." :
+                  a < 2 ? "Your focus has dropped. A short rest helps it recover." :
+                          "A short pause now helps what you've learned settle.",
 };
 
 /* ---- Interleaved card choice ----
@@ -1205,19 +1207,26 @@ function weightedPick(pool) {
   return list[list.length - 1];
 }
 function byStage(k) { return study.cards.map((c, i) => i).filter(i => study.cards[i].score === k); }
+const WORKING_SET = 3;                         /* cards in play at once, so there is something to interleave */
+const notRecent = (pool, gap = 2) => { const r = new Set(study.recent.slice(-gap)); return pool.filter(i => !r.has(i)); };
+function inPlay() { return byStage(1).concat(byStage(2)); }
+/* Review: bring in a new card while fewer than 3 are in play; otherwise re-read a shaky one. */
 function pickReview() {
-  const fresh = byStage(0), shaky = byStage(1).filter(i => study.cards[i].pk < 0.6);
-  let pool = fresh.length && shaky.length ? (study.newNext ? fresh : shaky) : (fresh.length ? fresh : shaky);
-  if (!pool.length) pool = byStage(1).concat(byStage(2));
-  study.newNext = !study.newNext;
+  const fresh = byStage(0), shaky = notRecent(byStage(1).filter(i => study.cards[i].pk < 0.6));
+  let pool = fresh.length && (inPlay().length < WORKING_SET || !shaky.length) ? fresh : shaky;
+  if (!pool.length) pool = notRecent(inPlay(), 1);
+  if (!pool.length) pool = inPlay().length ? inPlay() : study.cards.map((c, i) => i);
   return weightedPick(pool);
 }
+/* Test: any card in play that was not one of the last two shown, mixing pick-the-answer and typing. */
 function pickTest() {
-  const pick = byStage(1), type = byStage(2);
-  let pool = pick.length && type.length ? (study.typedNext ? type : pick) : (pick.length ? pick : type);
-  study.typedNext = !study.typedNext;
+  let pool = notRecent(inPlay());
+  if (!pool.length) pool = notRecent(inPlay(), 1);
+  if (!pool.length) pool = inPlay();
   return weightedPick(pool);
 }
+/* True when testing now would mean repeating the card just shown. */
+function testWouldRepeat() { return notRecent(inPlay(), 1).length === 0; }
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 function optionsFor(i) {
   const backs = new Set([study.cards[i].back]), others = [];
@@ -1318,6 +1327,7 @@ function chooseActivity() {
     act = RECALL; reason = study.reviewRun >= 3 ? "You've read several cards in a row. A quick check now locks them in." : "You've seen every card, so it's time to test yourself.";
   }
   if (act === RECALL && !inProgress && fresh) { act = REVIEW; reason = "You've mastered every card you've seen so far, so here's a new one."; }
+  else if (act === RECALL && fresh && (inProgress < 2 || testWouldRepeat())) { act = REVIEW; reason = "A new card first, so the ones you just saw get a little space before you're tested on them."; }
   return { s, act, reason };
 }
 
