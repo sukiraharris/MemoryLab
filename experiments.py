@@ -14,6 +14,7 @@ figures to figures/:
   8. Adaptive tutor: identifying the student              results/adaptive.csv, fig8_identification.png
   9. How different must students be for personalisation   results/how_different.csv, fig9_how_different.png
  10. Exploration: QMDP vs Thompson sampling               fig10_exploration.png
+ 11. Time- and goal-aware planning                        results/time_goal.csv, fig11_time_goal.png
 
 Run:  python3 experiments.py      (about 1 minute)
 """
@@ -33,7 +34,7 @@ from baselines import BASELINES, run_sessions, summarize, table_policy
 from environment import (N_A, N_F, N_M, PROFILES, START_STATE, STATES,
                          RewardWeights, build_mdp, state_index)
 from q_learning import compare_with_vi, q_learning
-from value_iteration import GAMMA, solve_profile
+from value_iteration import GAMMA, finite_horizon_goal, solve_profile
 import adaptive_tutor as AT
 
 os.makedirs("results", exist_ok=True)
@@ -414,6 +415,57 @@ fig.tight_layout()
 fig.savefig("figures/fig10_exploration.png"); plt.close(fig)
 
 # ---------------------------------------------------------------------------
+# 11. Time- and goal-aware planning: the student has a deadline and a target
+# ---------------------------------------------------------------------------
+
+_M = np.array([s_[0] for s_ in STATES])
+budgets = [6, 10, 15, 20, 30, 45, 60]
+GOAL = 3
+
+def goal_run(profile, policy_at, H, goal, n=4000, seed=21):
+    """Simulate n sessions of H steps; policy_at(s, steps_left) -> actions.
+    Returns (share reaching the goal, break share by steps left)."""
+    P_, R_ = build_mdp(profile); cum = np.cumsum(P_, axis=2); cum[:, :, -1] = 1.0
+    rng = np.random.default_rng(seed); s_ = np.full(n, start); hit = np.zeros(n, bool); brk = []
+    for t in range(H):
+        a_ = policy_at(s_, H - t); brk.append((a_ == 2).mean())
+        s_ = (cum[s_, a_] < rng.random(n)[:, None]).sum(axis=1); hit |= _M[s_] >= goal
+    return hit.mean(), np.array(brk)
+
+tg_rows, tg = [], {k: {"stat": [], "time": []} for k in names}
+for name in names:
+    P_, R_ = build_mdp(PROFILES[name]); stat = vi[name].policy
+    for H in budgets:
+        _, fh = finite_horizon_goal(P_, R_, H, GOAL)
+        a_, _ = goal_run(PROFILES[name], lambda s_, k: stat[s_], H, GOAL)
+        b_, _ = goal_run(PROFILES[name], lambda s_, k: fh[k - 1][s_], H, GOAL)
+        tg[name]["stat"].append(a_); tg[name]["time"].append(b_)
+        tg_rows.append([name, H, GOAL, f"{a_:.4f}", f"{b_:.4f}"])
+write_csv("results/time_goal.csv", ["profile", "steps_available", "goal_mastery", "stationary_reach", "time_aware_reach"], tg_rows)
+
+P_C, R_C = build_mdp(PROFILES["C"]); _, fhC = finite_horizon_goal(P_C, R_C, 30, GOAL)
+_, brk_time = goal_run(PROFILES["C"], lambda s_, k: fhC[k - 1][s_], 30, GOAL)
+_, brk_stat = goal_run(PROFILES["C"], lambda s_, k: vi["C"].policy[s_], 30, GOAL)
+
+fig, axes = plt.subplots(1, 4, figsize=(13, 3.7))
+for ax, name in zip(axes[:3], names):
+    ax.plot(budgets, tg[name]["stat"], color=INK_2, lw=2, marker="o", ms=4, mec="white", label="usual tutor (no deadline)")
+    ax.plot(budgets, tg[name]["time"], color=PROFILE_COLOR[name], lw=2, marker="o", ms=4, mec="white", label="time- and goal-aware")
+    ax.yaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1.0)); ax.set_ylim(0, 1)
+    ax.set_title(f"Student {plabel(name)}", loc="left", fontsize=10); ax.set_xlabel("steps available")
+axes[0].set_ylabel(f"sessions reaching\nmastery {GOAL} by the deadline"); axes[0].legend(fontsize=8, loc="lower right")
+ax = axes[3]
+steps_left = np.arange(30, 0, -1)
+ax.plot(steps_left, brk_stat, color=INK_2, lw=2, label="usual tutor")
+ax.plot(steps_left, brk_time, color=PROFILE_COLOR["C"], lw=2, label="time-aware")
+ax.invert_xaxis(); ax.set_xlabel("steps left until the deadline"); ax.set_ylabel("share of sessions\ntaking a break")
+ax.yaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1.0)); ax.set_ylim(0, 1)
+ax.set_title("Student C: breaks stop near the deadline", loc="left", fontsize=10); ax.legend(fontsize=8, loc="upper left")
+fig.suptitle("Planning for the time available helps most when time is short", x=0.02, ha="left", fontweight="bold", fontsize=11.5)
+fig.tight_layout()
+fig.savefig("figures/fig11_time_goal.png"); plt.close(fig)
+
+# ---------------------------------------------------------------------------
 # Printed summary
 # ---------------------------------------------------------------------------
 
@@ -454,4 +506,7 @@ print("\n=== 10. QMDP vs Thompson sampling (value lost vs oracle; identification
 for i, sc in enumerate(scales):
     print(f"  ×{sc:<5}" + "".join(f"  {k}: {sweep[k]['adapt'][i]:.3f} vs {sweep[k]['ts'][i]:.3f}" for k in names)
           + f"   identified {ident_sweep['adapt'][i]:.0%} vs {ident_sweep['ts'][i]:.0%}")
+print(f"\n=== 11. Reaching mastery {GOAL} by a deadline: usual tutor vs time-aware ===")
+for name in names:
+    print(f"  {plabel(name):<26}" + "  ".join(f"{H}:{a_:.0%}->{b_:.0%}" for H, a_, b_ in zip(budgets, tg[name]["stat"], tg[name]["time"])))
 print("\nSaved tables in results/ and figures in figures/.")

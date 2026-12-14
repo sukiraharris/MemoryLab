@@ -60,6 +60,30 @@ def policy_evaluation(P, R, policy: np.ndarray, gamma: float = GAMMA) -> np.ndar
     return np.linalg.solve(np.eye(n) - gamma * P_pi, R_pi)
 
 
+def finite_horizon_goal(P, R, horizon: int, goal: int, bonus: float = 3.0):
+    """
+    Time- and goal-aware planning. The session has `horizon` steps left and the
+    student wants to reach mastery >= `goal` by the end. Backward induction from
+    the deadline (no discounting):
+
+        V_0(s)  = bonus if mastery(s) >= goal else 0
+        Q_k(s,a) = sum_s' P(s'|s,a) [R(s,a,s') + V_{k-1}(s')]      k = steps left
+
+    Returns (Q, policy) with Q[k-1] and policy[k-1] for k = 1..horizon steps left.
+    Unlike the discounted policy, this one changes as the deadline approaches.
+    """
+    from environment import STATES
+    m = np.array([s[0] for s in STATES])
+    expected_r = (P * R).sum(axis=2)
+    V = np.where(m >= goal, bonus, 0.0)
+    Q_all, pol = [], []
+    for _ in range(horizon):
+        Q = expected_r + P @ V
+        Q_all.append(Q); pol.append(Q.argmax(axis=1))
+        V = Q.max(axis=1)
+    return np.array(Q_all), np.array(pol)
+
+
 def solve_profile(name: str, weights: RewardWeights = RewardWeights(), gamma: float = GAMMA) -> VIResult:
     P, R = build_mdp(PROFILES[name], weights)
     return value_iteration(P, R, gamma)

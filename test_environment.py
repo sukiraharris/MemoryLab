@@ -126,6 +126,34 @@ def test_thompson_explores_when_students_differ_a_lot():
     assert ts > qmdp + 0.1, (qmdp, ts)
 
 
+def test_time_aware_policy_reaches_goal_at_least_as_often():
+    from value_iteration import finite_horizon_goal
+    import numpy as np
+    P, R = build_mdp(PROFILES["C"])
+    stat = solve_profile("C").policy
+    _, fh = finite_horizon_goal(P, R, 10, 3)
+    m = np.array([s[0] for s in __import__("environment").STATES])
+    cum = np.cumsum(P, axis=2); cum[:, :, -1] = 1
+    def reach(pol_at, n=4000):
+        rng = np.random.default_rng(0); s = np.full(n, state_index(*START_STATE)); hit = np.zeros(n, bool)
+        for t in range(10):
+            a = pol_at(s, 10 - t); s = (cum[s, a] < rng.random(n)[:, None]).sum(axis=1); hit |= m[s] >= 3
+        return hit.mean()
+    assert reach(lambda s, k: fh[k - 1][s]) > reach(lambda s, k: stat[s])
+
+
+def test_time_aware_policy_does_not_rest_on_the_last_step_when_short_of_the_goal():
+    """With one step left, a rested student below the goal should study, not rest."""
+    from value_iteration import finite_horizon_goal
+    from environment import STATES
+    for name in PROFILES:
+        P, R = build_mdp(PROFILES[name])
+        _, fh = finite_horizon_goal(P, R, 20, 3)
+        for i, (m, f, a) in enumerate(STATES):
+            if m < 3 and f == 0:
+                assert fh[0][i] != BREAK, (name, m, f, a)
+
+
 if __name__ == "__main__":
     tests = [f for name, f in dict(globals()).items() if name.startswith("test_")]
     failed = 0
