@@ -11,6 +11,8 @@ figures to figures/:
   5. Cross-profile transfer: policy for X used on Y       results/transfer.csv, fig5_transfer.png
   6. Sensitivity to reward weights and discount factor    results/sensitivity.csv, fig6_sensitivity.png
   7. Q-learning vs value iteration                        results/q_learning.csv, fig7_q_learning.png
+  8. Adaptive tutor: identifying the student              results/adaptive.csv, fig8_identification.png
+  9. How different must students be for personalisation   results/how_different.csv, fig9_how_different.png
 
 Run:  python3 experiments.py      (about 1 minute)
 """
@@ -31,6 +33,7 @@ from environment import (N_A, N_F, N_M, PROFILES, START_STATE, STATES,
                          RewardWeights, build_mdp, state_index)
 from q_learning import compare_with_vi, q_learning
 from value_iteration import GAMMA, solve_profile
+import adaptive_tutor as AT
 
 os.makedirs("results", exist_ok=True)
 os.makedirs("figures", exist_ok=True)
@@ -302,6 +305,80 @@ fig.tight_layout()
 fig.savefig("figures/fig7_q_learning.png"); plt.close(fig)
 
 # ---------------------------------------------------------------------------
+# 8. Adaptive tutor that identifies the student
+# ---------------------------------------------------------------------------
+
+models = AT.build_models()
+adaptive_rows = AT.compare(models, n=10_000)
+write_csv("results/adaptive.csv", ["profile", "tutor", "discounted_return", "ci95", "pct_vs_oracle",
+                                   "session_reward", "final_mastery"],
+          [[r["profile"], r["tutor"], f"{r['discounted']:.4f}", f"{r['discounted_ci']:.4f}",
+            f"{r['pct_of_oracle_gap']:.2f}", f"{r['reward']:.4f}", f"{r['mastery']:.4f}"] for r in adaptive_rows])
+ident = {k: AT.run(k, "adaptive", models, n=5000, record_belief=True) for k in names}
+
+fig, ax = plt.subplots(figsize=(7, 3.8))
+for k in names:
+    ax.plot(range(1, 31), ident[k]["map_correct"][1:], color=PROFILE_COLOR[k], lw=2, label=plabel(k))
+ax.axhline(1 / 3, color=INK_2, ls=":", lw=1.2)
+ax.text(30, 1 / 3 + 0.02, "chance (1 in 3)", ha="right", color=INK_2, fontsize=8)
+ax.set_ylim(0, 1.02); ax.set_xlim(1, 30)
+ax.yaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1.0))
+ax.set_xlabel("step of the session"); ax.set_ylabel("sessions where the tutor's\nbest guess is correct")
+ax.set_title("The adaptive tutor works out who the student is as the session goes on", loc="left")
+ax.legend(fontsize=8, loc="lower right")
+fig.savefig("figures/fig8_identification.png"); plt.close(fig)
+
+# ---------------------------------------------------------------------------
+# 9. How different must students be before personalisation pays off?
+# ---------------------------------------------------------------------------
+
+scales = [0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 2.75, 3.0]
+sweep = {k: {"one": [], "adapt": [], "one_ci": [], "adapt_ci": []} for k in names}
+sweep_rows = []
+for sc in scales:
+    m = AT.build_models(profiles=AT.scaled_profiles(sc))
+    avg = AT.average_student_policy(m)
+    for k in names:
+        o = AT.run(k, "oracle", m, 8000, seed=11)["discounted"]
+        a = AT.run(k, "adaptive", m, 8000, seed=11)["discounted"]
+        g = AT.run(k, "fixed", m, 8000, seed=11, policy=avg)["discounted"]
+        la, lg = a - o, g - o                      # paired by seed: same students, different tutors
+        ci = lambda x: 1.96 * x.std(ddof=1) / np.sqrt(len(x))
+        sweep[k]["adapt"].append(-la.mean()); sweep[k]["one"].append(-lg.mean())
+        sweep[k]["adapt_ci"].append(ci(la)); sweep[k]["one_ci"].append(ci(lg))
+        sweep_rows.append([sc, k, f"{o.mean():.4f}", f"{-lg.mean():.4f}", f"{-la.mean():.4f}"])
+write_csv("results/how_different.csv", ["scale", "profile", "oracle_return", "one_size_loss", "adaptive_loss"],
+          sweep_rows)
+
+fig, axes = plt.subplots(1, 3, figsize=(11, 3.8), sharey=True)
+for ax, k in zip(axes, names):
+    ax.axvspan(2.45, 3.05, color=GRID, lw=0)
+    for key, color, label in (("one", NEUTRAL, "one policy for everyone"),
+                              ("adapt", PROFILE_COLOR[k], "adaptive tutor")):
+        y, e = np.array(sweep[k][key]), np.array(sweep[k][key + "_ci"])
+        ax.fill_between(scales, y - e, y + e, color=color, alpha=0.18, lw=0)
+        ax.plot(scales, y, color=color if key == "adapt" else INK_2, lw=2, marker="o", ms=4,
+                mec="white", mew=1, label=label)
+    ax.axvline(1, color=INK_2, lw=0.8, ls="--")
+    ax.text(1.04, 0.255, "profiles as\nin the report", fontsize=7.5, color=INK_2, va="top")
+    ax.set_title(f"Student {plabel(k)}", loc="left", fontsize=10)
+    ax.set_xlabel("how different the students are\n(× the normal profile differences)")
+    ax.set_xticks([0, 0.5, 1, 1.5, 2, 2.5, 3])
+for ax in axes:
+    ax.text(2.75, 0.255, "C gives up\nstudying", fontsize=7.5, color=INK_2, ha="center", va="top")
+axes[0].set_ylabel("value lost vs a tutor that\nknows the profile (lower is better)")
+axes[0].set_ylim(-0.01, 0.26)
+from matplotlib.lines import Line2D
+fig.legend([Line2D([], [], color=INK_2, lw=2, marker="o", ms=4)] +
+           [Line2D([], [], color=PROFILE_COLOR[k], lw=2, marker="o", ms=4) for k in names],
+           ["one policy for everyone (grey)"] + [f"adaptive tutor on student {k}" for k in names],
+           ncol=4, loc="lower center", fontsize=8.5, bbox_to_anchor=(0.5, -0.02))
+fig.suptitle("One policy for everyone works while students are similar; the adaptive tutor keeps up as they diverge",
+             x=0.02, ha="left", fontweight="bold", fontsize=11.5)
+fig.tight_layout(rect=(0, 0.07, 1, 1))
+fig.savefig("figures/fig9_how_different.png"); plt.close(fig)
+
+# ---------------------------------------------------------------------------
 # Printed summary
 # ---------------------------------------------------------------------------
 
@@ -327,4 +404,14 @@ for i, src in enumerate(names):
 print("\n=== 7. Q-learning vs value iteration ===")
 for row in q_rows:
     print(f"  {row[0]}: agreement {float(row[1]):.0%}, reward {float(row[3]):.2f} vs VI {float(row[4]):.2f}")
+print("\n=== 8. Adaptive tutor (discounted 30-step return, change vs oracle) ===")
+for r in adaptive_rows:
+    if r["tutor"] in ("Adaptive (Bayesian)", "Average-student policy"):
+        print(f"  student {r['profile']}: {r['tutor']:<24} {r['pct_of_oracle_gap']:+6.1f}%")
+for k in names:
+    print(f"  student {k} identified correctly by step 10: {ident[k]['map_correct'][10]:.0%}, by step 30: {ident[k]['map_correct'][30]:.0%}")
+
+print("\n=== 9. Value lost vs oracle as students become more different (student B) ===")
+for sc, one, ad in zip(scales, sweep["B"]["one"], sweep["B"]["adapt"]):
+    print(f"  ×{sc:<5} one policy for everyone {one:.3f}   adaptive tutor {ad:.3f}")
 print("\nSaved tables in results/ and figures in figures/.")

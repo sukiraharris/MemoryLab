@@ -81,7 +81,7 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--wine); out
 .action-btn { display: grid; gap: 2px; text-align: left; }
 .action-btn small { font-weight: 400; font-size: 12px; opacity: .8; }
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.row > select { flex: 1 1 160px; width: auto; }
+.row > select { flex: 1 1 160px; width: auto; min-width: 0; }
 
 .meters { display: grid; gap: 12px; }
 .meter { display: grid; grid-template-columns: 92px 1fr 64px; align-items: center; gap: 10px; }
@@ -92,6 +92,14 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--wine); out
 .meter.attention .pip.on { background: var(--good); }
 .meter-val { font-family: var(--font-data); font-size: 13px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 
+.belief-rows { display: grid; gap: 6px; }
+.brow { display: grid; grid-template-columns: 150px 1fr 44px; gap: 10px; align-items: center; font-size: 13px; }
+.brow .btrack { height: 10px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.brow .bfill { height: 100%; background: var(--muted); transition: width .25s ease; }
+.brow.actual .bfill { background: var(--wine); }
+.brow.actual span:first-child { font-weight: 600; }
+.brow .bpct { font-family: var(--font-data); text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 420px) { .brow { grid-template-columns: 110px 1fr 40px; } }
 .status { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .stat-value { font-family: var(--font-data); font-size: 22px; font-variant-numeric: tabular-nums; }
 
@@ -220,7 +228,8 @@ footer a { color: var(--wine); }
           <label for="tutor">Or let a tutor play</label>
           <div class="row">
             <select id="tutor">
-              <option value="opt">Optimal tutor (value iteration)</option>
+              <option value="opt">Optimal tutor (told the student)</option>
+              <option value="adaptive">Adaptive tutor (works it out)</option>
               <option value="q">Q-learning tutor</option>
               <option value="rule">Simple rule</option>
               <option value="fixed">Fixed schedule</option>
@@ -234,6 +243,12 @@ footer a { color: var(--wine); }
           <div class="meter mastery"><span class="label">Mastery</span><div class="pips" id="pip-m"></div><span class="meter-val" id="val-m"></span></div>
           <div class="meter fatigue"><span class="label">Fatigue</span><div class="pips" id="pip-f"></div><span class="meter-val" id="val-f"></span></div>
           <div class="meter attention"><span class="label">Attention</span><div class="pips" id="pip-a"></div><span class="meter-val" id="val-a"></span></div>
+        </div>
+
+        <div class="field">
+          <span class="label">Who the tutor thinks this is</span>
+          <div class="belief-rows" id="belief"></div>
+          <p class="belief-note" style="margin:0;font-size:12px;color:var(--muted)">Updated with Bayes' rule after every step, from how fatigue and attention change. The actual student is in bold.</p>
         </div>
 
         <div class="status">
@@ -342,6 +357,10 @@ footer a { color: var(--wine); }
       <div>
         <h3>Q-learning</h3>
         <p>Tabular Q-learning with epsilon-greedy exploration, a learning rate that decays per state and action, and random starting states so all 45 states are visited.</p>
+      </div>
+      <div>
+        <h3>The adaptive tutor</h3>
+        <p>It starts with equal odds on A, B and C and updates them with Bayes' rule after every step. It picks the action whose value, averaged over its belief about the student, is highest. It can get stuck: if resting looks safest, it learns little about who the student is.</p>
       </div>
       <div>
         <h3>What this does not show</h3>
@@ -540,11 +559,47 @@ for (const dst of NAMES) {
   for (const src of NAMES) transfer[dst][src] = policyEvaluation(model[dst].mdp, model[src].vi.pol)[START];
 }
 
+/* Optimal policy for the "average" student (transitions averaged over A, B, C): one policy for everyone. */
+const avgMDP = (() => {
+  const P = new Float64Array(NS * 3 * NS), ER = new Float64Array(NS * 3);
+  for (const n of NAMES) { const m = model[n].mdp; for (let i = 0; i < P.length; i++) P[i] += m.P[i] / 3; for (let i = 0; i < ER.length; i++) ER[i] += m.ER[i] / 3; }
+  return { P, ER };
+})();
+const avgPol = valueIteration(avgMDP).pol;
+
+function adaptiveAction(s, b) {
+  let best = 0, bestQ = -Infinity;
+  for (const a of ACTIONS) {
+    let q = 0; NAMES.forEach((n, k) => { q += b[k] * model[n].vi.Q[s * 3 + a]; });
+    if (q > bestQ) { bestQ = q; best = a; }
+  }
+  return best;
+}
+function updateBelief(b, s, a, s2) {
+  const nb = NAMES.map((n, k) => b[k] * model[n].mdp.P[(s * 3 + a) * NS + s2]);
+  const z = nb.reduce((x, y) => x + y, 0);
+  return z > 0 ? nb.map(x => x / z) : b;
+}
+function evaluateAdaptive(mdp, n = 2000, seed = 1) {
+  const rng = mulberry32(seed);
+  let rew = 0, mast = 0, fat = 0;
+  for (let k = 0; k < n; k++) {
+    let s = START, total = 0, fsum = 0, b = [1 / 3, 1 / 3, 1 / 3];
+    for (let t = 0; t < H; t++) {
+      const act = adaptiveAction(s, b), s2 = sample(mdp, s, act, rng);
+      total += mdp.R[(s * 3 + act) * NS + s2]; fsum += STATES[s2][1];
+      b = updateBelief(b, s, act, s2); s = s2;
+    }
+    rew += total; mast += STATES[s][0]; fat += fsum / H;
+  }
+  return { reward: rew / n, mastery: mast / n, fatigue: fat / n };
+}
+
 /* ---------- UI helpers ---------- */
 const $ = id => document.getElementById(id);
 const ACT_NAME = ["Review", "Recall", "Break"], ACT_SHORT = ["Rev", "Rcl", "Brk"];
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-const TUTOR_NAME = { opt: "Optimal tutor", q: "Q-learning tutor", rule: "Simple rule", fixed: "Fixed schedule", random: "Random" };
+const TUTOR_NAME = { adaptive: "Adaptive tutor", opt: "Optimal tutor", q: "Q-learning tutor", rule: "Simple rule", fixed: "Fixed schedule", random: "Random" };
 let current = "A", session = null, autoTimer = null, sessionSeed = 11, trainToken = 0, attView = 2;
 
 function evalsFor(n) {
@@ -555,6 +610,8 @@ function evalsFor(n) {
       rule: evaluate(M.mdp, policies.rule),
       fixed: evaluate(M.mdp, policies.fixed),
       random: evaluate(M.mdp, policies.random),
+      adaptive: evaluateAdaptive(M.mdp),
+      general: evaluate(M.mdp, tablePolicy(avgPol)),
     };
   }
   return M.evals;
@@ -563,7 +620,7 @@ function evalsFor(n) {
 /* ---------- Session ---------- */
 function newSession() {
   stopAuto();
-  session = { s: START, t: 0, total: 0, rng: mulberry32(1000 + sessionSeed++) };
+  session = { s: START, t: 0, total: 0, b: [1 / 3, 1 / 3, 1 / 3], rng: mulberry32(1000 + sessionSeed++) };
   $("log").innerHTML = ""; $("empty-log").hidden = false;
   $("sum-title").textContent = "Make your first move";
   $("sum-text").textContent = "Review works at any level. Recall teaches faster, but only once the student knows something and is paying attention. Fatigue and low attention slow learning, and breaks restore both.";
@@ -575,6 +632,7 @@ function doAction(act) {
   const M = model[current].mdp, [m] = STATES[session.s];
   const s2 = sample(M, session.s, act, session.rng);
   const r = M.R[(session.s * 3 + act) * NS + s2];
+  session.b = updateBelief(session.b, session.s, act, s2);
   session.s = s2; session.t++; session.total += r;
   const [m2, f2, a2] = STATES[s2];
   $("empty-log").hidden = true;
@@ -597,6 +655,9 @@ function renderStatus() {
   $("val-a").textContent = ["low", "medium", "high"][a];
   $("step").textContent = `${session.t} / ${H}`;
   $("score").textContent = session.total.toFixed(2);
+  $("belief").innerHTML = NAMES.map((n, k) => `<div class="brow ${n === current ? "actual" : ""}"><span>${n}: ${PROFILES[n].label}</span>` +
+    `<span class="btrack"><span class="bfill" style="display:block;width:${(100 * session.b[k]).toFixed(1)}%"></span></span>` +
+    `<span class="bpct">${Math.round(100 * session.b[k])}%</span></div>`).join("");
   for (const act of ACTIONS) $("act-" + act).disabled = session.t >= H || autoTimer !== null;
   $("auto").textContent = autoTimer ? "Stop" : "Watch";
 }
@@ -615,6 +676,7 @@ function toggleAuto() {
   const kind = $("tutor").value, M = model[current];
   let pol;
   if (kind === "opt") pol = tablePolicy(M.vi.pol);
+  else if (kind === "adaptive") pol = s => adaptiveAction(s, session.b);
   else if (kind === "q") {
     if (!M.q) { $("sum-title").textContent = "The Q-learning tutor is still training"; $("sum-text").textContent = "Give it a few seconds, or pick another tutor."; return; }
     pol = tablePolicy(M.q.policy());
@@ -661,6 +723,8 @@ function renderCompare() {
   const e = evalsFor(current), M = model[current];
   const rows = [
     { name: "Optimal tutor", note: "Value iteration", v: e.opt, cls: "best" },
+    { name: "Adaptive tutor", note: "Works out who the student is", v: e.adaptive, cls: "learned" },
+    { name: "One policy for everyone", note: "Optimal for an average student", v: e.general },
     { name: "Q-learning tutor", note: M.qEval ? "Learned from practice" : "Training…", v: M.qEval, cls: "learned" },
     { name: "Simple rule", note: "Rest when tired or distracted", v: e.rule },
     { name: "Fixed schedule", note: "Review, recall, recall, break", v: e.fixed },
@@ -699,7 +763,8 @@ function renderTransfer() {
   }
   $("transfer").innerHTML = html + "</tbody>";
   const b = NAMES.filter(n => n !== "B").map(src => 100 * (transfer.B[src] - transfer.B.B) / Math.abs(transfer.B.B));
-  $("transfer-note").innerHTML = `<strong>Personalisation matters most for student B.</strong> Using A's policy on B loses ${(-b[0]).toFixed(1)}% of B's expected value, and C's policy loses ${(-b[1]).toFixed(1)}%. Students A and C barely notice another student's policy.`;
+  const bOn = NAMES.filter(n => n !== "B").map(dst => 100 * (transfer[dst].B - transfer[dst][dst]) / Math.abs(transfer[dst][dst]));
+  $("transfer-note").innerHTML = `<strong>The wrong plan hurts student B</strong>: A's policy loses ${(-b[0]).toFixed(1)}% of B's expected value, and C's loses ${(-b[1]).toFixed(1)}%. But B's own cautious, review-heavy policy works for everyone, losing only ${(-bOn[0]).toFixed(1)}% on A and ${(-bOn[1]).toFixed(1)}% on C. With these students, one well-chosen plan is almost as good as a personalised one, and the adaptive tutor above does about as well without being told who the student is.`;
 }
 
 /* ---------- Q-learning training ---------- */

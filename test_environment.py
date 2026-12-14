@@ -94,6 +94,30 @@ def test_q_learning_matches_value_iteration():
     assert compare_with_vi(A, Q)["agreement"] > 0.8
 
 
+def test_adaptive_tutor_identifies_students():
+    import adaptive_tutor as AT
+    models = AT.build_models()
+    for k in PROFILES:
+        res = AT.run(k, "adaptive", models, n=1000, record_belief=True)
+        assert res["map_correct"][30] > 0.8, (k, res["map_correct"][30])
+
+
+def test_adaptive_tutor_is_close_to_oracle():
+    import adaptive_tutor as AT
+    models = AT.build_models()
+    for k in PROFILES:
+        oracle = AT.run(k, "oracle", models, n=4000)["discounted"].mean()
+        adaptive = AT.run(k, "adaptive", models, n=4000)["discounted"].mean()
+        assert oracle - adaptive < 0.03, (k, oracle, adaptive)
+
+
+def test_scaled_profiles_match_originals_at_scale_1():
+    import adaptive_tutor as AT
+    assert AT.scaled_profiles(1.0) == PROFILES
+    same = AT.scaled_profiles(0.0)
+    assert same["B"].p_attention_swing == 0 and same["C"].p_fatigue_recall == A.p_fatigue_recall
+
+
 if __name__ == "__main__":
     tests = [f for name, f in dict(globals()).items() if name.startswith("test_")]
     failed = 0

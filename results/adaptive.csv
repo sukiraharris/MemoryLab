@@ -1,0 +1,16 @@
+profile,tutor,discounted_return,ci95,pct_vs_oracle,session_reward,final_mastery
+A,Oracle (knows profile),0.4051,0.0177,0.00,0.4564,2.4679
+A,Adaptive (Bayesian),0.4007,0.0177,-1.09,0.4443,2.4481
+A,Average-student policy,0.4003,0.0176,-1.20,0.4392,2.4376
+A,Profile B's policy,0.4003,0.0176,-1.20,0.4392,2.4376
+A,Profile C's policy,0.3920,0.0175,-3.24,0.4414,2.4115
+B,Oracle (knows profile),0.2822,0.0173,0.00,0.2501,2.2400
+B,Adaptive (Bayesian),0.2805,0.0173,-0.61,0.2466,2.2365
+B,Average-student policy,0.2822,0.0173,0.00,0.2501,2.2400
+B,Profile A's policy,0.2502,0.0173,-11.36,0.1999,2.1832
+B,Profile C's policy,0.2034,0.0166,-27.94,0.1212,2.0316
+C,Oracle (knows profile),-0.1752,0.0164,0.00,-0.5528,1.7802
+C,Adaptive (Bayesian),-0.1765,0.0164,-0.75,-0.5570,1.7869
+C,Average-student policy,-0.1762,0.0165,-0.59,-0.5577,1.7939
+C,Profile A's policy,-0.1763,0.0164,-0.60,-0.5561,1.8005
+C,Profile B's policy,-0.1762,0.0165,-0.59,-0.5577,1.7939
