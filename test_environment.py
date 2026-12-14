@@ -9,7 +9,7 @@ import numpy as np
 from baselines import run_sessions, table_policy, fixed_policy, random_policy, simple_rule_policy
 from environment import (BREAK, MAX_F, N_STATES, PROFILES, RECALL, REVIEW, START_STATE,
                          StudentSimulator, build_mdp, check_model, state_index, transition)
-from value_iteration import policy_evaluation, solve_profile
+from value_iteration import policy_evaluation, solve_profile, value_iteration
 
 A = PROFILES["A"]
 
@@ -152,6 +152,30 @@ def test_time_aware_policy_does_not_rest_on_the_last_step_when_short_of_the_goal
         for i, (m, f, a) in enumerate(STATES):
             if m < 3 and f == 0:
                 assert fh[0][i] != BREAK, (name, m, f, a)
+
+
+def test_random_students_have_valid_parameters():
+    import robustness as RB
+    rng = np.random.default_rng(0)
+    for pop in ("between", "beyond"):
+        for _ in range(50):
+            p = RB.sample_student(rng, pop)
+            P, _ = build_mdp(p)
+            assert np.allclose(P.sum(axis=2), 1.0), "transition rows must sum to 1"
+            assert all(0.0 <= getattr(p, k) <= 0.95 for k in RB.FLOAT_FIELDS)
+
+
+def test_oracle_beats_random_on_an_unseen_student():
+    import robustness as RB
+    from adaptive_tutor import build_models
+    models = build_models()
+    p = RB.sample_student(np.random.default_rng(3), "beyond")
+    P, R = build_mdp(p)
+    own = value_iteration(P, R).policy
+    three = [models[k] for k in ("A", "B", "C")]
+    v_oracle, _ = RB.simulate(P, R, "oracle", three, own, n=2000, seed=1)
+    v_random, _ = RB.simulate(P, R, "random", three, n=2000, seed=1)
+    assert v_oracle > v_random
 
 
 if __name__ == "__main__":

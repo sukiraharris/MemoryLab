@@ -49,6 +49,13 @@ B relies on review, because recall depends heavily on attention. C rests most.
 
 **9. Planning for a deadline and a goal changes the strategy.** A real session has a time limit and a target, so the tutor also solves a finite-horizon version of the MDP: the number of steps left becomes part of the state, and reaching mastery 3 by the end earns a bonus. Solved by backward induction, this time-aware tutor reaches the goal more often than the usual discounted policy, most of all for the student who tires quickly (C: 5% → 10% of sessions with 10 steps, 21% → 27% with 20, 38% → 43% with 30). It still rests early when there is time, but stops taking breaks near the deadline. For A and B the gain is 2–4 points.
 
+**10. On students the tutor has never seen, the profiles' blind spot shows.** Every result above assumes the student is exactly A, B or C. `robustness.py` tests 200 random students in each of three groups and compares every tutor with an oracle that knows that exact student (loss = share of the oracle's improvement over random that a tutor gives up):
+- *Exactly A, B or C* (sanity check) and *between A, B and C* (random mixes): every tutor stays within about 1% of the oracle. The adaptive tutor and the one-size policy lose 0.0–0.2%.
+- *Beyond A, B and C* (every parameter scaled by a random 0.6–1.7× factor): all tutors lose about 7–8% on average; about half the students are within 5% of the oracle, the worst lose 45%. The adaptive tutor is no better than one-size here.
+- **Why:** the loss tracks how far the student's balance between learning from review and learning from recall is from A/B/C's (rank correlation 0.65; average loss 4% when the balance is close, 24% when it is far). A, B and C differ only in attention and fatigue, and share the same learning rates, so the tutor cannot represent a student who learns much more from testing than from rereading, or the reverse.
+- **First fix (failed):** nine hypotheses, A/B/C × three learning styles. Within one session it is *worse* everywhere (11.1% lost on unseen students, 4.7% on known ones), because 30 steps do not reveal learning style: after a session the belief in the right style is only 36–49%, against 79–98% for the right profile. Attention and fatigue change every step, while learning events are rare.
+- **Second fix:** keep the belief across sessions, as the website does between visits. The nine-hypothesis tutor then improves every session, 11.1% → 8.2% → 7.3% → 6.4% → 6.0% on unseen students, and by session 5 beats the three-profile tutor (8.0%) by 1.9 ± 1.4 points (paired). The price is about 3% on students who really are A, B or C. A richer model of the student is more robust but slower to learn.
+
 ## Web app
 
 `docs/index.html` is the live site. Besides the simulation demos, it has a **Study for real** mode: you choose how many cards to master and how many minutes you have, then study a flashcard deck (CS 4100, Spanish, anatomy, or your own notes) and the adaptive tutor chooses review, test or break after every card from your answers, confidence ratings and check-ins. It tracks how well you know each card with Bayesian knowledge tracing, saves progress for spaced review, and shows the tutor's belief-weighted values for each action. Decisions use the time-aware planner from finding 9, with the steps left estimated from your pace and the time remaining. A focus mode hides everything except the card. A few safety rules sit on top of the trained policy, because a policy trained on simulated students can get stuck with a real person (for example, suggesting break after break). This is a working prototype, not evidence that it improves learning.
@@ -63,20 +70,22 @@ B relies on review, because recall depends heavily on attention. C rests most.
 | `q_learning.py` | Tabular Q-learning, compared with value iteration |
 | `adaptive_tutor.py` | Tutors that identify the student with a Bayesian belief over profiles (QMDP and Thompson sampling) |
 | `experiments.py` | Runs every experiment; writes `results/*.csv` and `figures/*.png` |
-| `test_environment.py` | 17 behaviour tests |
+| `robustness.py` | Tutors on 600 random students the tutor has never seen, plus the nine-hypothesis and multi-session follow-ups (figures 12–13) |
+| `test_environment.py` | 19 behaviour tests |
 
 ## Run it
 
 ```bash
 pip3 install -r requirements.txt
-python3 test_environment.py    # 17/17 tests should pass
+python3 test_environment.py    # 19/19 tests should pass
 python3 value_iteration.py     # optimal policy per profile
 python3 baselines.py           # baseline metrics
 python3 q_learning.py          # Q-learning vs value iteration (~10 s)
 python3 adaptive_tutor.py      # adaptive tutor vs one policy for everyone (~1 s)
-python3 experiments.py         # all experiments, tables and 10 figures (~30 s)
+python3 experiments.py         # all experiments, tables and figures 1-11 (~30 s)
+python3 robustness.py          # unseen-student experiment, figures 12-13 (~90 s)
 ```
 
 ## Limitations
 
-The simulator is a simplified model with hand-set parameters, chosen so that the trade-offs between learning, fatigue and attention are visible. It is not a validated model of human cognition, attention or ADHD, and the profiles are not diagnoses. The results describe how the algorithms behave under these assumptions. The sensitivity analysis shows that the conclusions depend on the reward weights, and showing that real students benefit would need a user study.
+The simulator is a simplified model with hand-set parameters, chosen so that the trade-offs between learning, fatigue and attention are visible. It is not a validated model of human cognition, attention or ADHD, and the profiles are not diagnoses. The results describe how the algorithms behave under these assumptions. The sensitivity analysis shows that the conclusions depend on the reward weights, and showing that real students benefit would need a user study. The robustness experiment (finding 10) shows the clearest gap: the three profiles vary attention and fatigue but not how a student learns, and a single 30-step session is too short to learn that from scratch.
