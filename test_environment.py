@@ -178,6 +178,23 @@ def test_oracle_beats_random_on_an_unseen_student():
     assert v_oracle > v_random
 
 
+def test_observation_model_rows_sum_to_one_and_zero_noise_is_exact():
+    import partial_observability as PO
+    O = PO.observation_model(0.3, 0.2, 0.1)
+    assert np.allclose(O.sum(axis=1), 1.0)
+    assert np.allclose(PO.observation_model(0, 0, 0), np.eye(N_STATES))
+
+
+def test_belief_tutor_beats_naive_tutor_when_mastery_readings_are_noisy():
+    import partial_observability as PO
+    from adaptive_tutor import build_models
+    models = build_models()
+    O = PO.observation_model(0.3, 0.0, 0.0)
+    naive = PO.run("A", "naive", models, O, n=3000, seed=2)
+    belief = PO.run("A", "belief", models, O, n=3000, seed=2)
+    assert belief > naive, (belief, naive)
+
+
 if __name__ == "__main__":
     tests = [f for name, f in dict(globals()).items() if name.startswith("test_")]
     failed = 0

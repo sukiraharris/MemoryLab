@@ -56,6 +56,13 @@ B relies on review, because recall depends heavily on attention. C rests most.
 - **First fix (failed):** nine hypotheses, A/B/C × three learning styles. Within one session it is *worse* everywhere (11.1% lost on unseen students, 4.7% on known ones), because 30 steps do not reveal learning style: after a session the belief in the right style is only 36–49%, against 79–98% for the right profile. Attention and fatigue change every step, while learning events are rare.
 - **Second fix:** keep the belief across sessions, as the website does between visits. The nine-hypothesis tutor then improves every session, 11.1% → 8.2% → 7.3% → 6.4% → 6.0% on unseen students, and by session 5 beats the three-profile tutor (8.0%) by 1.9 ± 1.4 points (paired). The price is about 3% on students who really are A, B or C. A richer model of the student is more robust but slower to learn.
 
+**11. When the tutor cannot see the student's state exactly (partial observability).** All other results let the tutor observe mastery, fatigue and attention perfectly. A real tutor gets noisy readings: the website estimates mastery from answers and asks how you feel. `partial_observability.py` makes every reading wrong by one level with probability ε and compares a *naive* tutor (trusts the reading) with a *belief* tutor that runs a Bayes filter over the 45 hidden states and acts on the belief-weighted Q-values (QMDP). Losses are measured against a tutor that sees the true state:
+- Noise is costly: with 30% of readings off, the naive tutor loses 32% of its improvement over random; at 50%, 52%.
+- The belief tutor recovers about a quarter of that at 30% noise (32% → 24%) and 41% at 50% noise (52% → 31%). Acting on the single most likely state is in between. The fully realistic version, which also does not know whether the student is A, B or C (a joint belief over 3 × 45 = 135 hypotheses), does almost as well (25% at 30% noise). An adaptive tutor that trusts the readings does about as badly as the naive one.
+- **Which reading matters** (30% noise on one variable): noisy mastery costs the naive tutor 11.6%, and the belief tutor cuts that to 3.1%. Noisy fatigue costs 22% and filtering does not help (21.9%). Noisy attention barely matters (under 2%).
+- **Why:** mastery changes slowly and predictably, so several noisy readings average into a good estimate (the belief's best guess is right 82–84% of the time against 70% for a single reading). Fatigue jumps around (every study step raises it with probability 0.25–0.70), so the latest reading carries most of the information and filtering helps little (70% → 76–77%). This supports the website's design, which estimates mastery with knowledge tracing, and says the reading most worth measuring well is fatigue.
+- QMDP is an approximation (it assumes uncertainty disappears after one step). Here no action reveals more about the state than another, so that matters less, but the belief tutor is not the exact POMDP optimum.
+
 ## Web app
 
 `docs/index.html` is the live site. Besides the simulation demos, it has a **Study for real** mode: you choose how many cards to master and how many minutes you have, then study a flashcard deck (CS 4100, Spanish, anatomy, or your own notes) and the adaptive tutor chooses review, test or break after every card from your answers, confidence ratings and check-ins. It tracks how well you know each card with Bayesian knowledge tracing, saves progress for spaced review, and shows the tutor's belief-weighted values for each action. Decisions use the time-aware planner from finding 9, with the steps left estimated from your pace and the time remaining. A focus mode hides everything except the card. A few safety rules sit on top of the trained policy, because a policy trained on simulated students can get stuck with a real person (for example, suggesting break after break). This is a working prototype, not evidence that it improves learning.
@@ -70,20 +77,22 @@ B relies on review, because recall depends heavily on attention. C rests most.
 | `q_learning.py` | Tabular Q-learning, compared with value iteration |
 | `adaptive_tutor.py` | Tutors that identify the student with a Bayesian belief over profiles (QMDP and Thompson sampling) |
 | `experiments.py` | Runs every experiment; writes `results/*.csv` and `figures/*.png` |
+| `partial_observability.py` | Noisy readings of the state: naive vs Bayes-filter (QMDP) tutors, with and without knowing the profile (figure 14) |
 | `robustness.py` | Tutors on 600 random students the tutor has never seen, plus the nine-hypothesis and multi-session follow-ups (figures 12–13) |
-| `test_environment.py` | 19 behaviour tests |
+| `test_environment.py` | 21 behaviour tests |
 
 ## Run it
 
 ```bash
 pip3 install -r requirements.txt
-python3 test_environment.py    # 19/19 tests should pass
+python3 test_environment.py    # 21/21 tests should pass
 python3 value_iteration.py     # optimal policy per profile
 python3 baselines.py           # baseline metrics
 python3 q_learning.py          # Q-learning vs value iteration (~10 s)
 python3 adaptive_tutor.py      # adaptive tutor vs one policy for everyone (~1 s)
 python3 experiments.py         # all experiments, tables and figures 1-11 (~30 s)
 python3 robustness.py          # unseen-student experiment, figures 12-13 (~90 s)
+python3 partial_observability.py  # noisy readings, figure 14 (~1 min)
 ```
 
 ## Limitations
