@@ -220,6 +220,21 @@ textarea:focus-visible { outline: 2px solid var(--wine); outline-offset: 2px; }
 .summary-grid .stat-value { font-size: 26px; }
 .big-guess { font-family: var(--font-display); font-size: 22px; color: var(--wine); margin: 0; }
 
+.mc { display: grid; gap: 8px; }
+.mc-opt { text-align: left; font-weight: 500; background: var(--panel); color: var(--ink); border: 1px solid var(--line); padding: 12px 14px; line-height: 1.4; }
+.mc-opt:hover:not(:disabled) { border-color: var(--wine); opacity: 1; }
+.mc-opt:disabled { opacity: 1; cursor: default; }
+.mc-opt.right { border-color: var(--good); box-shadow: inset 0 0 0 1px var(--good); color: var(--good); }
+.mc-opt.wrong { border-color: var(--wine); box-shadow: inset 0 0 0 1px var(--wine); color: var(--wine); text-decoration: line-through; }
+.report { align-content: start; }
+.report h3 { font-family: var(--font-display); font-weight: 400; font-size: 17px; margin: 0 0 6px; }
+.report-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; }
+.report-cols p { margin: 0; font-size: 14px; }
+.weak { margin: 0; padding-left: 18px; font-size: 14px; display: grid; gap: 4px; }
+.history { overflow-x: auto; }
+.history table { font-size: 13px; }
+.summary-grid .stat-value { font-size: 22px; }
+
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
@@ -234,7 +249,7 @@ textarea:focus-visible { outline: 2px solid var(--wine); outline-offset: 2px; }
   <section aria-labelledby="study-h">
     <div class="section-head">
       <h2 id="study-h">Study for real</h2>
-      <p>Study a deck of flashcards with the adaptive tutor. After every card it decides whether you should review, test yourself, or take a break, based on your answers and quick check-ins on how you feel. It also works out which of the three student profiles you study most like.</p>
+      <p>Study a deck of flashcards with the adaptive tutor: reinforcement learning from CS 4100, elementary Spanish, human anatomy, or your own notes. After every card it decides whether you should review, take a multiple-choice quiz, or rest, based on your answers and quick check-ins on how you feel. It works out which of the three student profiles you study most like, and saves your progress so cards come back for review on later days.</p>
     </div>
     <div class="study">
       <div class="panel card-stage" id="stage" aria-live="polite"></div>
@@ -251,7 +266,7 @@ textarea:focus-visible { outline: 2px solid var(--wine); outline-offset: 2px; }
         <div class="field">
           <span class="label" id="deck-label">Cards</span>
           <div class="deck-list" id="deck-list"></div>
-          <p class="hint"><span style="color:var(--good)">●</span> = answered correctly in a row (three means mastered)</p>
+          <p class="hint"><span style="color:var(--good)">●</span> = quiz answers right in a row (three means mastered)</p>
         </div>
         <div class="status">
           <div><span class="label">Step</span><div class="stat-value" id="sstep">0 / 30</div></div>
@@ -896,39 +911,110 @@ function drawChart() {
 }
 
 /* ---------- Study for real ---------- */
-const CS4100_DECK = [
-  ["Markov Decision Process (MDP)", "A model of sequential decisions: states, actions, transition probabilities P(s' | s, a), rewards R and a discount factor γ."],
-  ["Markov property", "The next state depends only on the current state and action, not on the history before it."],
-  ["Policy π", "A rule that maps each state to an action, or to a probability distribution over actions."],
-  ["Value function V^π(s)", "The expected discounted sum of future rewards from state s when following policy π."],
-  ["Q-value Q(s, a)", "The expected discounted return from taking action a in state s and then acting optimally (or following π)."],
-  ["Discount factor γ", "A number between 0 and 1 that weights future rewards. A smaller γ makes the agent care more about immediate reward."],
-  ["Bellman optimality equation", "V*(s) = max over a of Σ P(s' | s, a) [R(s, a, s') + γ V*(s')]."],
-  ["Value iteration", "Apply the Bellman optimality update to every state repeatedly until the values converge, then act greedily."],
-  ["Policy iteration", "Alternate policy evaluation (compute V^π) and policy improvement (act greedily on V^π) until the policy stops changing."],
-  ["Q-learning update", "Q(s, a) ← Q(s, a) + α [r + γ max over a' of Q(s', a') − Q(s, a)]. Model-free and off-policy."],
-  ["Learning rate α", "How far each update moves the estimate toward the new target."],
-  ["Epsilon-greedy", "With probability ε take a random action (explore); otherwise take the best-known action (exploit)."],
-  ["Exploration vs exploitation", "The trade-off between trying actions to gather information and using the action currently believed best."],
-  ["Model-based vs model-free RL", "Model-based methods use or learn P and R to plan; model-free methods learn values or policies directly from experience."],
-  ["POMDP", "An MDP whose state is not directly observed. The agent acts on a belief: a probability distribution over states."],
-  ["Bayes' rule", "P(H | E) = P(E | H) P(H) / P(E). Updates a prior belief after seeing evidence."],
-];
-const STUDY_STEPS = 30, CHECKIN_EVERY = 5, BREAK_SECONDS = 60;
-let study = null, breakTimer = null;
+const DECKS = {
+  cs4100: { name: "CS 4100: reinforcement learning", cards: [
+    ["Markov Decision Process (MDP)", "A model of sequential decisions: states, actions, transition probabilities P(s' | s, a), rewards R and a discount factor γ."],
+    ["Markov property", "The next state depends only on the current state and action, not on the history before it."],
+    ["Policy π", "A rule that maps each state to an action, or to a probability distribution over actions."],
+    ["Value function V^π(s)", "The expected discounted sum of future rewards from state s when following policy π."],
+    ["Q-value Q(s, a)", "The expected discounted return from taking action a in state s and then acting optimally (or following π)."],
+    ["Discount factor γ", "A number between 0 and 1 that weights future rewards. A smaller γ makes the agent care more about immediate reward."],
+    ["Bellman optimality equation", "V*(s) = max over a of Σ P(s' | s, a) [R(s, a, s') + γ V*(s')]."],
+    ["Value iteration", "Apply the Bellman optimality update to every state repeatedly until the values converge, then act greedily."],
+    ["Policy iteration", "Alternate policy evaluation (compute V^π) and policy improvement (act greedily on V^π) until the policy stops changing."],
+    ["Q-learning update", "Q(s, a) ← Q(s, a) + α [r + γ max over a' of Q(s', a') − Q(s, a)]. Model-free and off-policy."],
+    ["Learning rate α", "How far each update moves the estimate toward the new target."],
+    ["Epsilon-greedy", "With probability ε take a random action (explore); otherwise take the best-known action (exploit)."],
+    ["Exploration vs exploitation", "The trade-off between trying actions to gather information and using the action currently believed best."],
+    ["Model-based vs model-free RL", "Model-based methods use or learn P and R to plan; model-free methods learn values or policies directly from experience."],
+    ["POMDP", "An MDP whose state is not directly observed. The agent acts on a belief: a probability distribution over states."],
+    ["Bayes' rule", "P(H | E) = P(E | H) P(H) / P(E). Updates a prior belief after seeing evidence."],
+  ]},
+  spanish: { name: "Elementary Spanish", cards: [
+    ["el perro", "the dog"], ["el gato", "the cat"], ["la casa", "the house"], ["el agua", "the water"],
+    ["la comida", "the food"], ["el libro", "the book"], ["la escuela", "the school"], ["la familia", "the family"],
+    ["hablar", "to speak"], ["comer", "to eat"], ["beber", "to drink"], ["vivir", "to live"],
+    ["tener", "to have"], ["ir", "to go"], ["grande", "big"], ["pequeño", "small"],
+    ["feliz", "happy"], ["hoy", "today"], ["gracias", "thank you"], ["por favor", "please"],
+  ]},
+  anatomy: { name: "Biology: human anatomy", cards: [
+    ["Femur", "The thigh bone, the longest bone in the body."],
+    ["Tibia", "The shin bone, the larger of the two lower-leg bones."],
+    ["Humerus", "The upper-arm bone, between the shoulder and the elbow."],
+    ["Scapula", "The shoulder blade."],
+    ["Clavicle", "The collarbone, which connects the sternum to the scapula."],
+    ["Sternum", "The breastbone, where the ribs join at the front of the chest."],
+    ["Patella", "The kneecap."],
+    ["Cranium", "The part of the skull that encloses the brain."],
+    ["Aorta", "The largest artery, carrying blood from the left ventricle to the body."],
+    ["Left ventricle", "The heart chamber that pumps oxygenated blood into the aorta."],
+    ["Alveoli", "Tiny air sacs in the lungs where oxygen and carbon dioxide are exchanged."],
+    ["Diaphragm", "The dome-shaped muscle below the lungs that drives breathing."],
+    ["Nephron", "The functional unit of the kidney, which filters blood and forms urine."],
+    ["Liver", "The organ that makes bile, stores glycogen and removes toxins from the blood."],
+    ["Cerebellum", "The part of the brain that coordinates movement and balance."],
+    ["Hippocampus", "A temporal-lobe structure essential for forming new memories."],
+  ]},
+};
+const STUDY_STEPS = 30, CHECKIN_EVERY = 5, BREAK_SECONDS = 60, DAY = 86400000;
+const BOX_DAYS = [0, 1, 3, 7];
+let study = null, breakTimer = null, deckChoice = "cs4100";
 const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+/* ---- Saved progress (this browser only) ---- */
+function store(key, value) {
+  try { if (value === undefined) return JSON.parse(localStorage.getItem(key) || "null"); localStorage.setItem(key, JSON.stringify(value)); }
+  catch (e) { return null; }
+}
+const progressKey = id => `memorylab-progress-${id}`;
+function deckCards(id) { return id === "own" ? parseCards(store("memorylab-cards-text") || "") : DECKS[id].cards; }
+function deckName(id) { return id === "own" ? "My cards" : DECKS[id].name; }
 
 function parseCards(text) {
   const out = [];
-  for (const raw of text.split(/\n/)) {
+  for (const raw of String(text).split(/\n/)) {
     const line = raw.trim(); if (!line) continue;
     const m = line.match(/^(.+?)\s*(?:\t| — | – | - |:\s|=\s)\s*(.+)$/);
     if (m) out.push([m[1].trim(), m[2].trim()]);
   }
   return out;
 }
-function loadSaved() { try { return localStorage.getItem("memorylab-cards") || ""; } catch (e) { return ""; } }
-function saveCards(t) { try { localStorage.setItem("memorylab-cards", t); } catch (e) {} }
+
+/* Cards with saved progress. Cards whose review date has come round drop back to "seen" (score 1). */
+function loadDeck(id) {
+  const saved = store(progressKey(id)) || { cards: {}, sessions: [] }, now = Date.now();
+  const cards = deckCards(id).map(([front, back]) => {
+    const p = saved.cards[front];
+    if (!p) return { front, back, score: 0, box: 0, due: 0, right: 0, wrong: 0, sRight: 0, sWrong: 0 };
+    const due = p.due <= now;
+    return { front, back, score: due ? Math.min(p.score, 1) : p.score, box: p.box || 0, due: p.due || 0,
+             right: p.right || 0, wrong: p.wrong || 0, sRight: 0, sWrong: 0 };
+  });
+  return { cards, sessions: saved.sessions || [] };
+}
+function deckStatus(id) {
+  const saved = store(progressKey(id));
+  if (!saved) return null;
+  const now = Date.now(), list = deckCards(id).map(([f]) => saved.cards[f]).filter(Boolean);
+  return { seen: list.length, mastered: list.filter(p => p.score >= 3 && p.due > now).length,
+           due: list.filter(p => p.due <= now).length, sessions: (saved.sessions || []).length, total: deckCards(id).length };
+}
+function saveDeck() {
+  const cards = {};
+  for (const c of study.cards) if (c.score > 0) cards[c.front] = { score: c.score, box: c.box, due: c.due, right: c.right, wrong: c.wrong };
+  store(progressKey(study.id), { cards, sessions: study.sessions });
+}
+/* Spaced review: mastered cards come back after 1, 3, then 7 days; missed cards are due again at once. */
+function schedule() {
+  const now = Date.now();
+  for (const c of study.cards) {
+    if (c.score === 0) continue;
+    if (c.score >= 3) c.box = Math.min(3, c.box + 1);
+    else if (c.score === 2) c.box = Math.max(1, Math.min(c.box, 1));
+    else c.box = 0;
+    c.due = now + BOX_DAYS[c.box] * DAY;
+  }
+}
 
 function deckMastery() {
   const avg = study.cards.reduce((x, c) => x + c.score, 0) / study.cards.length;
@@ -936,38 +1022,61 @@ function deckMastery() {
 }
 function studyState() { return idx(deckMastery(), study.f, study.a); }
 
+/* ---- Start screen ---- */
 function showStart() {
   clearInterval(breakTimer);
-  const saved = loadSaved();
+  const opts = Object.entries(DECKS).map(([id, d]) => `<option value="${id}" ${id === deckChoice ? "selected" : ""}>${d.name} (${d.cards.length} cards)</option>`).join("")
+    + `<option value="own" ${deckChoice === "own" ? "selected" : ""}>My own cards</option>`;
+  const prof = store("memorylab-profile");
   $("stage").innerHTML = `
     <div class="flash"><span class="tag">Ready to study</span>
-      <div class="front">Pick a deck and the tutor will guide you through 30 steps.</div></div>
-    <div class="field"><label for="deck-choice">Deck</label>
-      <select id="deck-choice"><option value="cs4100">CS 4100: reinforcement learning (16 cards)</option><option value="own">My own cards</option></select></div>
+      <div class="front">Pick a deck. The tutor guides you through 30 steps and remembers your progress for next time.</div>
+      ${prof ? `<p class="hint">Last time you studied most like ${NAMES[prof.indexOf(Math.max(...prof))]}: ${PROFILES[NAMES[prof.indexOf(Math.max(...prof))]].label.toLowerCase()}. The tutor starts from that guess.</p>` : ""}</div>
+    <div class="field"><label for="deck-choice">Deck</label><select id="deck-choice">${opts}</select></div>
+    <p class="hint" id="deck-status"></p>
     <div class="field" id="own-wrap" hidden>
       <label for="own-cards">Paste your notes, one card per line: term — definition</label>
-      <textarea id="own-cards" placeholder="Mitochondria — the organelle that produces ATP&#10;Osmosis: movement of water across a membrane">${esc(saved)}</textarea>
+      <textarea id="own-cards" placeholder="Mitochondria — the organelle that produces ATP&#10;Osmosis: movement of water across a membrane">${esc(store("memorylab-cards-text") || "")}</textarea>
       <p class="hint">Separate the term and definition with a dash, a colon or a tab. At least 4 cards.</p>
       <p class="error" id="own-error" hidden></p>
     </div>
-    <div class="btn-row"><button id="study-start">Start studying</button></div>`;
-  $("deck-choice").addEventListener("change", e => { $("own-wrap").hidden = e.target.value !== "own"; });
+    <div class="btn-row"><button id="study-start">Start studying</button><button class="ghost" id="study-reset" hidden>Reset progress for this deck</button></div>
+    <p class="hint" id="reset-confirm" hidden></p>`;
+  const refresh = () => {
+    deckChoice = $("deck-choice").value;
+    $("own-wrap").hidden = deckChoice !== "own";
+    const st = deckStatus(deckChoice);
+    $("deck-status").textContent = st ? `Saved progress: ${st.mastered} of ${st.total} cards mastered, ${st.due} due for review now, ${st.sessions} session${st.sessions === 1 ? "" : "s"} so far.` : "No saved progress yet for this deck.";
+    $("study-reset").hidden = !st;
+    renderStudySide();
+  };
+  $("deck-choice").addEventListener("change", refresh);
   $("study-start").addEventListener("click", startStudy);
-  renderStudySide();
+  $("study-reset").addEventListener("click", () => {
+    const c = $("reset-confirm");
+    if (c.hidden) { c.hidden = false; c.innerHTML = `This clears every saved card for this deck. <button class="ghost" id="reset-yes" style="padding:4px 10px">Yes, reset</button>`;
+      $("reset-yes").addEventListener("click", () => { try { localStorage.removeItem(progressKey(deckChoice)); } catch (e) {} c.hidden = true; refresh(); }); }
+  });
+  refresh();
 }
 
 function startStudy() {
-  let pairs = CS4100_DECK, name = "CS 4100";
-  if ($("deck-choice").value === "own") {
-    const text = $("own-cards").value; pairs = parseCards(text); name = "My cards";
+  const id = $("deck-choice").value;
+  if (id === "own") {
+    const text = $("own-cards").value, pairs = parseCards(text);
     if (pairs.length < 4) { $("own-error").hidden = false; $("own-error").textContent = `Found ${pairs.length} card${pairs.length === 1 ? "" : "s"}. Add at least 4 lines like "term — definition".`; return; }
-    saveCards(text);
+    store("memorylab-cards-text", text);
   }
-  study = { name, cards: pairs.map(([front, back]) => ({ front, back, score: 0 })), t: 0, f: 0, a: 2,
-            b: [1 / 3, 1 / 3, 1 / 3], breaks: 0, skipped: 0, right: 0, wrong: 0, lastCard: -1 };
+  const { cards, sessions } = loadDeck(id);
+  const prof = store("memorylab-profile");
+  const prior = prof ? prof.map(p => 0.5 * p + 0.5 / 3) : [1 / 3, 1 / 3, 1 / 3];
+  study = { id, name: deckName(id), cards, sessions, t: 0, f: 0, a: 2, b: prior, breaks: 0, skipped: 0,
+            right: 0, wrong: 0, lastCard: -1, startMastery: 0, history: [], counts: [0, 0, 0] };
+  study.startMastery = deckMastery();
   checkIn("Before you start: how are you feeling?");
 }
 
+/* ---- Check-in ---- */
 function checkIn(title) {
   clearInterval(breakTimer);
   const opts = (name, labels, cur) => `<div class="choices" role="group" aria-label="${name}">` +
@@ -977,10 +1086,14 @@ function checkIn(title) {
       <div class="choice-group"><span class="label">Energy</span>${opts("fat", ["Fresh", "Getting tired", "Tired"], study.f)}</div>
       <div class="choice-group"><span class="label">Focus</span>${opts("att", ["Distracted", "Okay", "Focused"], study.a)}</div></div>
     <div class="btn-row"><button id="ci-go">Continue</button></div>`;
+  study.pf = study.f; study.pa = study.a;
   document.querySelectorAll("[data-ci-fat]").forEach(b => b.addEventListener("click", () => { study.pf = +b.dataset.ciFat; document.querySelectorAll("[data-ci-fat]").forEach(x => x.setAttribute("aria-pressed", String(x === b))); }));
   document.querySelectorAll("[data-ci-att]").forEach(b => b.addEventListener("click", () => { study.pa = +b.dataset.ciAtt; document.querySelectorAll("[data-ci-att]").forEach(x => x.setAttribute("aria-pressed", String(x === b))); }));
-  study.pf = study.f; study.pa = study.a;
-  $("ci-go").addEventListener("click", () => { study.f = study.pf; study.a = study.pa; renderStudySide(); nextStep(); });
+  $("ci-go").addEventListener("click", () => {
+    study.f = study.pf; study.a = study.pa;
+    if (!study.history.length) study.history.push({ m: deckMastery(), f: study.f, a: study.a, act: null });
+    renderStudySide(); nextStep();
+  });
   renderStudySide();
 }
 
@@ -1003,7 +1116,13 @@ function pickCard(act) {
   const lowest = pool.filter(i => cards[i].score === minScore);
   return lowest[Math.floor(Math.random() * lowest.length)];
 }
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function optionsFor(i) {
+  const others = shuffle(study.cards.map((c, k) => k).filter(k => k !== i && study.cards[k].back !== study.cards[i].back)).slice(0, 3);
+  return shuffle([i, ...others]);
+}
 
+/* ---- One step ---- */
 function nextStep() {
   if (study.t >= STUDY_STEPS) return showSummary();
   if (study.t > 0 && study.t % CHECKIN_EVERY === 0 && !study.checked) { study.checked = true; return checkIn("How are you doing?"); }
@@ -1021,8 +1140,9 @@ function nextStep() {
     breakTimer = setInterval(() => { left--; const el = $("btimer"); if (!el) return clearInterval(breakTimer);
       el.textContent = `${Math.floor(Math.max(left, 0) / 60)}:${String(Math.max(left, 0) % 60).padStart(2, "0")}`;
       if (left <= 0) { clearInterval(breakTimer); el.textContent = "Done"; } }, 1000);
-    $("b-done").addEventListener("click", () => { study.breaks++; finishStep(); study.checked = true; checkIn("Welcome back. How do you feel now?"); });
-    $("b-skip").addEventListener("click", () => { study.skipped++; finishStep(); nextStep(); });
+    $("b-done").addEventListener("click", () => { study.breaks++; finishStep(true); study.checked = true; checkIn("Welcome back. How do you feel now?"); });
+    $("b-skip").addEventListener("click", () => { study.skipped++; finishStep(false); nextStep(); });
+    renderStudySide();
     return;
   }
   const i = pickCard(act), card = study.cards[i];
@@ -1032,26 +1152,37 @@ function nextStep() {
       <div class="btn-row"><button id="r-next">Got it, next</button></div>`;
     $("r-next").addEventListener("click", () => { if (card.score === 0) card.score = 1; finishStep(); nextStep(); });
   } else {
-    $("stage").innerHTML = head + `<div class="flash"><span class="tag">Answer in your head, then check</span><div class="front">${esc(card.front)}</div><div class="back" id="q-back" hidden>${esc(card.back)}</div></div>
-      <div class="btn-row" id="q-btns"><button id="q-show">Show answer</button></div>`;
-    $("q-show").addEventListener("click", () => {
-      $("q-back").hidden = false;
-      $("q-btns").innerHTML = `<button class="good" id="q-yes">I got it right</button><button class="ghost" id="q-no">I didn't</button>`;
-      $("q-yes").addEventListener("click", () => { card.score = Math.min(3, Math.max(card.score, 1) + 1); study.right++; finishStep(); nextStep(); });
-      $("q-no").addEventListener("click", () => { card.score = 1; study.wrong++; finishStep(); nextStep(); });
-    });
+    const opts = optionsFor(i);
+    $("stage").innerHTML = head + `<div class="flash"><span class="tag">Pick the right answer</span><div class="front">${esc(card.front)}</div>
+      <div class="mc" role="group" aria-label="Answers">${opts.map(k => `<button class="mc-opt" data-k="${k}">${esc(study.cards[k].back)}</button>`).join("")}</div>
+      <p class="hint" id="mc-note" hidden></p></div>
+      <div class="btn-row"><button id="q-next" hidden>Next card</button></div>`;
+    document.querySelectorAll(".mc-opt").forEach(btn => btn.addEventListener("click", () => {
+      const k = +btn.dataset.k, ok = k === i;
+      document.querySelectorAll(".mc-opt").forEach(b => { b.disabled = true; if (+b.dataset.k === i) b.classList.add("right"); });
+      if (!ok) btn.classList.add("wrong");
+      if (ok) { card.score = Math.min(3, Math.max(card.score, 1) + 1); card.right++; card.sRight++; study.right++; }
+      else { card.score = 1; card.wrong++; card.sWrong++; study.wrong++; }
+      $("mc-note").hidden = false;
+      $("mc-note").textContent = ok ? (card.score >= 3 ? "Correct. This card is now mastered." : "Correct.") : "Not quite. The right answer is highlighted.";
+      $("q-next").hidden = false; $("q-next").focus();
+    }));
+    $("q-next").addEventListener("click", () => { finishStep(); nextStep(); });
   }
   renderStudySide();
 }
 
 /* Real people do not follow the simulator exactly, so the likelihood is smoothed before the Bayes update. */
-function finishStep() {
-  if (study.act === BREAK) { study.f = Math.max(0, study.f - 1); study.a = Math.min(2, study.a + 1); }
+function finishStep(rested) {
+  if (study.act === BREAK && rested) { study.f = Math.max(0, study.f - 1); study.a = Math.min(2, study.a + 1); }
   const s2 = studyState();
   const nb = NAMES.map((n, k) => study.b[k] * (0.8 * model[n].mdp.P[(study.s * 3 + study.act) * NS + s2] + 0.2 / NS));
   const z = nb.reduce((x, y) => x + y, 0);
   study.b = nb.map(x => x / z);
+  study.counts[study.act]++;
   study.t++;
+  study.history.push({ m: deckMastery(), f: study.f, a: study.a, act: study.act });
+  saveDeck();
   renderStudySide();
 }
 
@@ -1064,29 +1195,91 @@ function renderStudySide() {
     `<span class="btrack"><span class="bfill" style="display:block;width:${(100 * b[k]).toFixed(1)}%"></span></span><span class="bpct">${Math.round(100 * b[k])}%</span></div>`).join("");
   $("sstep").textContent = `${study ? study.t : 0} / ${STUDY_STEPS}`;
   $("sbreaks").textContent = study ? String(study.breaks) : "0";
-  const cards = study ? study.cards : CS4100_DECK.map(([front]) => ({ front, score: 0 }));
-  $("deck-label").textContent = `Cards · ${study ? study.name : "CS 4100"}`;
-  $("deck-list").innerHTML = cards.map(c => `<div><span>${esc(c.front)}</span><span class="dots">${"<b>●</b>".repeat(Math.max(0, c.score - 1))}${"○".repeat(3 - Math.max(0, c.score - 1))}</span></div>`).join("");
+  const cards = study ? study.cards : (deckChoice === "own" || !DECKS[deckChoice] ? [] : loadDeck(deckChoice).cards);
+  $("deck-label").textContent = `Cards · ${study ? study.name : deckName(deckChoice)}`;
+  $("deck-list").innerHTML = cards.length ? cards.map(c => `<div><span>${esc(c.front)}</span><span class="dots">${"<b>●</b>".repeat(Math.max(0, c.score - 1))}${"○".repeat(3 - Math.max(0, c.score - 1))}</span></div>`).join("")
+    : `<p class="hint">Your cards appear here once you start.</p>`;
 }
 
+/* ---- End-of-session report ---- */
+const PROFILE_NOTE = {
+  A: "Your focus stayed fairly steady, so it leaned on recall questions, which teach fastest when you're focused.",
+  B: "Your focus moved around, so it used review more often. Review still works when attention dips, while recall does not.",
+  C: "You reported getting tired quickly, so it suggested breaks earlier to keep the next cards effective.",
+};
 function showSummary() {
   clearInterval(breakTimer);
-  const mastered = study.cards.filter(c => c.score >= 3).length, total = study.right + study.wrong;
+  schedule();
   const top = study.b.indexOf(Math.max(...study.b)), n = NAMES[top];
+  const total = study.right + study.wrong, mastered = study.cards.filter(c => c.score >= 3).length;
+  study.sessions = [...study.sessions, { date: new Date().toISOString().slice(0, 10), mastered, total: study.cards.length,
+    accuracy: total ? Math.round(100 * study.right / total) : null, profile: n }].slice(-10);
+  saveDeck();
+  store("memorylab-profile", study.b);
+  const weak = study.cards.filter(c => c.sWrong > 0 || (c.score > 0 && c.score < 3))
+    .sort((x, y) => (y.sWrong - x.sWrong) || (x.score - y.score)).slice(0, 5);
+  const now = Date.now(), dueTomorrow = study.cards.filter(c => c.score > 0 && c.due - now <= DAY).length;
+  const nextDue = study.cards.filter(c => c.score > 0).map(c => c.due).sort((x, y) => x - y)[0];
+  const when = !nextDue || nextDue - now <= 0 ? "now" : nextDue - now <= DAY * 1.01 ? "tomorrow" : `in ${Math.round((nextDue - now) / DAY)} days`;
+  const [rv, rc, br] = study.counts;
   $("stage").innerHTML = `
-    <div class="flash"><span class="tag">Session complete</span>
+    <div class="flash report"><span class="tag">Session report · ${esc(study.name)}</span>
       <p class="big-guess">You studied most like ${n}: ${PROFILES[n].label.toLowerCase()} (${Math.round(100 * study.b[top])}%).</p>
       <div class="summary-grid">
         <div><span class="label">Cards mastered</span><div class="stat-value">${mastered} / ${study.cards.length}</div></div>
-        <div><span class="label">Recall accuracy</span><div class="stat-value">${total ? Math.round(100 * study.right / total) + "%" : "–"}</div></div>
-        <div><span class="label">Breaks taken</span><div class="stat-value">${study.breaks}</div></div>
-        <div><span class="label">Breaks skipped</span><div class="stat-value">${study.skipped}</div></div>
+        <div><span class="label">Quiz accuracy</span><div class="stat-value">${total ? Math.round(100 * study.right / total) + "%" : "–"}</div></div>
+        <div><span class="label">Mastery</span><div class="stat-value">${study.startMastery} → ${deckMastery()}</div></div>
+        <div><span class="label">Breaks taken</span><div class="stat-value">${study.breaks}</div><span class="hint">${study.skipped} skipped</span></div>
       </div>
-      <p class="hint">The profile guess compares how your answers, energy and focus changed with how each simulated student behaves. It is a rough match, not an assessment.</p></div>
+      <div class="chart-box" style="aspect-ratio: 16 / 6; min-height: 190px"><canvas id="study-chart" role="img" aria-label="Your mastery, fatigue and attention over the session, with the tutor's action at each step"></canvas></div>
+      <div class="legend line-key"><span style="--c: var(--ink)">mastery (0–4)</span><span class="dash" style="--c: var(--warn)">fatigue</span><span class="dot" style="--c: var(--good)">attention</span>
+        <span><span class="chip a0">Review</span></span><span><span class="chip a1">Recall</span></span><span><span class="chip a2">Break</span></span></div>
+      <div class="report-cols">
+        <div><h3>What the tutor did for you</h3><p>It chose review ${rv} time${rv === 1 ? "" : "s"}, recall ${rc} time${rc === 1 ? "" : "s"} and ${br} break${br === 1 ? "" : "s"}. ${PROFILE_NOTE[n]}</p></div>
+        <div><h3>Cards to work on</h3>${weak.length ? `<ul class="weak">${weak.map(c => `<li><strong>${esc(c.front)}</strong>: ${esc(c.back)}</li>`).join("")}</ul>` : `<p>None. Every card you were quizzed on, you got right.</p>`}</div>
+      </div>
+      <p class="hint">Your progress is saved in this browser. ${dueTomorrow} card${dueTomorrow === 1 ? "" : "s"} will be due for review by tomorrow, and your next review is ${when}. Mastered cards come back after 1, 3, then 7 days.</p>
+      ${study.sessions.length > 1 ? `<div class="history"><h3>Your sessions on this deck</h3><table><thead><tr><th>Date</th><th>Mastered</th><th>Accuracy</th><th>Studied like</th></tr></thead><tbody>${
+        study.sessions.slice().reverse().map(x => `<tr><td class="num">${x.date}</td><td class="num">${x.mastered} / ${x.total}</td><td class="num">${x.accuracy === null ? "–" : x.accuracy + "%"}</td><td>${x.profile}</td></tr>`).join("")}</tbody></table></div>` : ""}
+      <p class="hint">The profile match compares how your answers, energy and focus changed with how each simulated student behaves. It is a rough match, not an assessment.</p></div>
     <div class="btn-row"><button id="s-more">Study 30 more steps</button><button class="ghost" id="s-new">Choose another deck</button></div>`;
-  $("s-more").addEventListener("click", () => { study.t = 0; study.checked = true; checkIn("Ready for more? How are you feeling?"); });
+  $("s-more").addEventListener("click", () => {
+    const { cards, sessions } = loadDeck(study.id);
+    Object.assign(study, { cards, sessions, t: 0, breaks: 0, skipped: 0, right: 0, wrong: 0, history: [], counts: [0, 0, 0], checked: true });
+    study.startMastery = deckMastery();
+    checkIn("Ready for more? How are you feeling?");
+  });
   $("s-new").addEventListener("click", () => { study = null; showStart(); });
   renderStudySide();
+  drawStudyChart();
+}
+
+function drawStudyChart() {
+  const cv = $("study-chart"); if (!cv || !study) return;
+  const box = cv.parentElement, dpr = window.devicePixelRatio || 1, W = box.clientWidth, Hh = box.clientHeight;
+  if (!W || !Hh) return;
+  cv.width = W * dpr; cv.height = Hh * dpr;
+  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, Hh);
+  const ink = cssVar("--ink"), muted = cssVar("--muted"), line = cssVar("--line"), warn = cssVar("--warn"), good = cssVar("--good"),
+        wine = cssVar("--wine"), wineSoft = cssVar("--wine-soft"), font = cssVar("--font-data");
+  const h = study.history, n = Math.max(1, h.length - 1);
+  const pad = { l: 28, r: 10, t: 8, b: 40 }, stripH = 12;
+  const X = i => pad.l + (i / n) * (W - pad.l - pad.r);
+  const Y = v => pad.t + (1 - v / 4) * (Hh - pad.t - pad.b - stripH - 6);
+  g.font = `11px ${font}`; g.fillStyle = muted; g.strokeStyle = line; g.lineWidth = 1;
+  for (let v = 0; v <= 4; v++) { g.beginPath(); g.moveTo(pad.l, Y(v)); g.lineTo(W - pad.r, Y(v)); g.stroke(); g.textAlign = "right"; g.textBaseline = "middle"; g.fillText(String(v), pad.l - 6, Y(v)); }
+  const stepLine = (key, color, dash, width) => {
+    g.setLineDash(dash); g.strokeStyle = color; g.lineWidth = width; g.beginPath();
+    h.forEach((p, i) => { const y = Y(p[key]); if (i === 0) g.moveTo(X(i), y); else { g.lineTo(X(i), Y(h[i - 1][key])); g.lineTo(X(i), y); } });
+    g.stroke(); g.setLineDash([]);
+  };
+  stepLine("a", good, [2, 3], 1.6); stepLine("f", warn, [6, 4], 1.6); stepLine("m", ink, [], 2.4);
+  const sy = Hh - pad.b + 4;
+  h.forEach((p, i) => { if (p.act === null) return;
+    g.fillStyle = p.act === 1 ? wine : p.act === 0 ? wineSoft : line;
+    g.fillRect(X(i - 1) + 1, sy, Math.max(1, X(i) - X(i - 1) - 2), stripH); });
+  g.fillStyle = muted; g.textAlign = "center"; g.textBaseline = "top";
+  for (let i = 0; i <= n; i += 5) g.fillText(String(i), X(i), sy + stripH + 6);
 }
 
 /* ---------- Wiring ---------- */
@@ -1104,8 +1297,8 @@ $("reset").addEventListener("click", newSession);
 $("auto").addEventListener("click", toggleAuto);
 $("profile").addEventListener("change", e => selectProfile(e.target.value));
 $("retrain").addEventListener("click", () => startTraining(current, true));
-window.addEventListener("resize", drawChart);
-window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { drawChart(); renderTransfer(); });
+window.addEventListener("resize", () => { drawChart(); drawStudyChart(); });
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { drawChart(); drawStudyChart(); renderTransfer(); });
 
 renderGrids(); renderTransfer(); selectProfile("A"); showStart();
 </script>
