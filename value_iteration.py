@@ -60,17 +60,23 @@ def policy_evaluation(P, R, policy: np.ndarray, gamma: float = GAMMA) -> np.ndar
     return np.linalg.solve(np.eye(n) - gamma * P_pi, R_pi)
 
 
-def finite_horizon_goal(P, R, horizon: int, goal: int, bonus: float = 3.0):
+def finite_horizon_goal(P, R, horizon: int, goal: int, bonus: float = 3.0, gamma: float = GAMMA):
     """
     Time- and goal-aware planning. The session has `horizon` steps left and the
     student wants to reach mastery >= `goal` by the end. Backward induction from
-    the deadline (no discounting):
+    the deadline, discounted with gamma:
 
         V_0(s)  = bonus if mastery(s) >= goal else 0
-        Q_k(s,a) = sum_s' P(s'|s,a) [R(s,a,s') + V_{k-1}(s')]      k = steps left
+        Q_k(s,a) = sum_s' P(s'|s,a) [R(s,a,s') + gamma V_{k-1}(s')]      k = steps left
 
     Returns (Q, policy) with Q[k-1] and policy[k-1] for k = 1..horizon steps left.
-    Unlike the discounted policy, this one changes as the deadline approaches.
+    Unlike the stationary policy, this one changes as the deadline approaches.
+
+    Discounting matters. The first version had no discounting, and with forgetting and a bonus
+    paid only at the deadline, learning early is no better than learning late (it may be
+    forgotten before the check). Beyond ~90 steps that planner sent fresh, focused students on
+    breaks: it learned to cram. A user found this on the website. With gamma = 0.95 it acts like
+    the usual policy far from the deadline and becomes goal-driven as the deadline approaches.
     """
     from environment import STATES
     m = np.array([s[0] for s in STATES])
@@ -78,7 +84,7 @@ def finite_horizon_goal(P, R, horizon: int, goal: int, bonus: float = 3.0):
     V = np.where(m >= goal, bonus, 0.0)
     Q_all, pol = [], []
     for _ in range(horizon):
-        Q = expected_r + P @ V
+        Q = expected_r + gamma * (P @ V)
         Q_all.append(Q); pol.append(Q.argmax(axis=1))
         V = Q.max(axis=1)
     return np.array(Q_all), np.array(pol)

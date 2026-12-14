@@ -372,6 +372,7 @@ kbd { font-family: var(--font-data); font-size: 11px; border: 1px solid var(--li
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 /* ---- Ringmaster Deco theme ---- */
+.bigtop .flash .choices button:not([aria-pressed="true"]) { color: var(--wine) !important; background: transparent; }
 .cmp-bar.learned { background: var(--gold); }
 .buddy-pick { display: grid; grid-template-columns: repeat(5, auto); gap: 5px; } .buddy-pick button { font-size: 11px; padding: 6px 4px; min-width: 0; }
 
@@ -658,7 +659,7 @@ h1 { letter-spacing: .01em; } .eyebrow { color: var(--wine) !important; }
 
   <footer>
     <span>MemoryLab · CS 4100 final project, Northeastern University, Fall 2026</span>
-    <span>Version 13 · 14 Dec 2026</span>
+    <span>Version 14 · 14 Dec 2026</span>
     <a href="https://github.com/sukiraharris/MemoryLab" target="_blank" rel="noopener">Code on GitHub</a>
   </footer>
 </div>
@@ -1317,7 +1318,9 @@ function startStudy() {
 /* ---- Time- and goal-aware planning ----
    The session is a finite-horizon MDP: the tutor knows roughly how many steps fit in the time left
    and gets a bonus if deck mastery reaches the level that matches your goal. Backward induction from
-   the deadline gives Q_k(s, a) for every number of steps left k, for each profile. */
+   the deadline gives Q_k(s, a) for every number of steps left k, for each profile.
+   Discounted (gamma = 0.95): without it the planner learned to cram. With forgetting and a bonus paid only at the
+   deadline, learning early looked no better than learning late, so far from the deadline it rested fresh students. */
 const H_MAX = 200, GOAL_BONUS = 3;
 function finiteHorizonQ(mdp, goalLevel) {
   let V = new Float64Array(NS);
@@ -1329,7 +1332,7 @@ function finiteHorizonQ(mdp, goalLevel) {
       let best = -Infinity;
       for (const a of ACTIONS) {
         const r = i * 3 + a; let q = mdp.ER[r];
-        for (let j = 0; j < NS; j++) q += mdp.P[r * NS + j] * V[j];
+        for (let j = 0; j < NS; j++) q += GAMMA * mdp.P[r * NS + j] * V[j];
         Q[r] = q; if (q > best) best = q;
       }
       Vn[i] = best;
