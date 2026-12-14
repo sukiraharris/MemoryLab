@@ -221,6 +221,10 @@ textarea:focus-visible { outline: 2px solid var(--wine); outline-offset: 2px; }
 .big-guess { font-family: var(--font-display); font-size: 22px; color: var(--wine); margin: 0; }
 
 .mc { display: grid; gap: 8px; }
+#typed { font: 18px var(--font-body); color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; width: 100%; }
+#typed:focus-visible { outline: 2px solid var(--wine); outline-offset: 2px; }
+#typed:disabled { opacity: .8; }
+.ok-note { color: var(--good) !important; font-weight: 600; }
 .mc-opt { text-align: left; font-weight: 500; background: var(--panel); color: var(--ink); border: 1px solid var(--line); padding: 12px 14px; line-height: 1.4; }
 .mc-opt:hover:not(:disabled) { border-color: var(--wine); opacity: 1; }
 .mc-opt:disabled { opacity: 1; cursor: default; }
@@ -249,7 +253,7 @@ textarea:focus-visible { outline: 2px solid var(--wine); outline-offset: 2px; }
   <section aria-labelledby="study-h">
     <div class="section-head">
       <h2 id="study-h">Study for real</h2>
-      <p>Study a deck of flashcards with the adaptive tutor: reinforcement learning from CS 4100, elementary Spanish, human anatomy, or your own notes. After every card it decides whether you should review, take a multiple-choice quiz, or rest, based on your answers and quick check-ins on how you feel. It works out which of the three student profiles you study most like, and saves your progress so cards come back for review on later days.</p>
+      <p>Study a deck of flashcards with the adaptive tutor: reinforcement learning from CS 4100, elementary Spanish, human anatomy, or your own notes. After every card it decides whether you should review, test yourself, or rest. Tests start as multiple choice; a card only counts as mastered once you can type the answer from memory. The tutor decides based on your answers and quick check-ins on how you feel. It works out which of the three student profiles you study most like, and saves your progress so cards come back for review on later days.</p>
     </div>
     <div class="study">
       <div class="panel card-stage" id="stage" aria-live="polite"></div>
@@ -266,7 +270,7 @@ textarea:focus-visible { outline: 2px solid var(--wine); outline-offset: 2px; }
         <div class="field">
           <span class="label" id="deck-label">Cards</span>
           <div class="deck-list" id="deck-list"></div>
-          <p class="hint"><span style="color:var(--good)">●</span> = quiz answers right in a row (three means mastered)</p>
+          <p class="hint"><span style="color:var(--good)">●</span>○ picked the right answer · <span style="color:var(--good)">●●</span> typed it from memory (mastered)</p>
         </div>
         <div class="status">
           <div><span class="label">Step</span><div class="stat-value" id="sstep">0 / 30</div></div>
@@ -1122,15 +1126,69 @@ function optionsFor(i) {
   return shuffle([i, ...others]);
 }
 
+/* ---- Typed answers ---- */
+/* Which way round to type: Spanish is typed in Spanish; long definitions are answered with the term. */
+function typingCard(card, deckId) {
+  if (deckId === "spanish") return { prompt: card.back, answer: card.front, ask: "Type the Spanish" };
+  if (card.back.split(/\s+/).length <= 4) return { prompt: card.front, answer: card.back, ask: "Type the answer" };
+  return { prompt: card.back, answer: card.front, ask: "Type the term this describes" };
+}
+const ARTICLES = new Set(["the", "a", "an", "to", "el", "la", "los", "las", "un", "una"]);
+function norm(t) {
+  const words = String(t).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
+  while (words.length > 1 && ARTICLES.has(words[0])) words.shift();
+  return words.join(" ");
+}
+function answerForms(answer) {
+  const forms = new Set([norm(answer)]);
+  const noParen = answer.replace(/\(.*?\)/g, " "), inParen = (answer.match(/\((.*?)\)/) || [])[1];
+  forms.add(norm(noParen));
+  if (inParen) forms.add(norm(inParen));
+  for (const f of [...forms]) {
+    const words = f.split(" ");
+    const noLetters = words.filter(w => w.length > 1).join(" ");                 /* drop maths letters: "value function v" -> "value function" */
+    const keepFirst = words.filter((w, i) => i === 0 || w.length > 1).join(" ");  /* but keep a leading one: "q value q" -> "q value" */
+    if (noLetters) forms.add(noLetters);
+    if (keepFirst) forms.add(keepFirst);
+  }
+  for (const f of [...forms]) for (const part of f.split(" vs ")) if (part.trim()) forms.add(part.trim());
+  forms.delete("");
+  return [...forms];
+}
+function editDistance(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+/* 'exact', 'accent' (right apart from accents), 'typo' (a letter or two off) or 'wrong'. */
+function checkTyped(typed, answer) {
+  const t = norm(typed); if (!t) return "wrong";
+  const forms = answerForms(answer);
+  if (forms.includes(t)) {
+    const plain = s => s.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, " ").replace(/\s+/g, " ").trim();
+    return plain(answer).includes(plain(typed)) || !/[\u00C0-\u017F]/.test(answer) ? "exact" : "accent";
+  }
+  for (const f of forms) if (f.length >= 4 && editDistance(t, f) <= Math.max(1, Math.floor(f.length / 6))) return "typo";
+  return "wrong";
+}
+
 /* ---- One step ---- */
 function nextStep() {
   if (study.t >= STUDY_STEPS) return showSummary();
   if (study.t > 0 && study.t % CHECKIN_EVERY === 0 && !study.checked) { study.checked = true; return checkIn("How are you doing?"); }
   study.checked = false;
-  const s = studyState(), act = adaptiveAction(s, study.b);
+  const s = studyState();
+  let act = adaptiveAction(s, study.b);
   const [m, f, a] = STATES[s];
+  let reason = REASON[act](m, f, a);
+  /* Nothing left to test (every card seen is mastered) but new cards remain: introduce one instead. */
+  const inProgress = study.cards.some(c => c.score === 1 || c.score === 2), unseen = study.cards.some(c => c.score === 0);
+  if (act === RECALL && !inProgress && unseen) { act = REVIEW; reason = "You've mastered every card you've seen so far, so here's a new one."; }
   study.s = s; study.act = act;
-  const head = `<div class="decision"><span class="chip a${act}">${ACT_NAME[act]}</span><p>${REASON[act](m, f, a)}</p></div>`;
+  const head = `<div class="decision"><span class="chip a${act}">${ACT_NAME[act]}</span><p>${reason}</p></div>`;
   if (act === BREAK) {
     let left = BREAK_SECONDS;
     $("stage").innerHTML = head + `<div class="flash"><span class="tag">Break</span><div class="front">Look away from the screen, stretch, get some water.</div>
@@ -1151,6 +1209,31 @@ function nextStep() {
     $("stage").innerHTML = head + `<div class="flash"><span class="tag">Read and remember</span><div class="front">${esc(card.front)}</div><div class="back">${esc(card.back)}</div></div>
       <div class="btn-row"><button id="r-next">Got it, next</button></div>`;
     $("r-next").addEventListener("click", () => { if (card.score === 0) card.score = 1; finishStep(); nextStep(); });
+  } else if (card.score >= 2) {
+    const tc = typingCard(card, study.id);
+    $("stage").innerHTML = head.replace(reason, card.score >= 3 ? "A quick check on a card you've mastered, to keep it fresh." : "You picked this one correctly before. Now type it from memory: recalling it yourself makes it stick.") +
+      `<form class="flash" id="type-form"><span class="tag">${tc.ask}</span><div class="front">${esc(tc.prompt)}</div>
+        <label for="typed" class="label">Your answer</label>
+        <input id="typed" autocomplete="off" autocapitalize="off" spellcheck="false" />
+        <p class="hint" id="type-note" hidden></p></form>
+      <div class="btn-row" id="type-btns"><button id="type-check" form="type-form" type="submit">Check</button><button class="ghost" id="type-idk" type="button">I can't remember</button></div>`;
+    const mark = verdict => {
+      const ok = verdict !== "wrong";
+      $("typed").disabled = true;
+      if (ok) { card.score = 3; card.right++; card.sRight++; study.right++; }
+      else { card.score = 1; card.wrong++; card.sWrong++; study.wrong++; }
+      const note = $("type-note"); note.hidden = false; note.className = ok ? "hint ok-note" : "error";
+      note.textContent = verdict === "exact" ? "Correct. This card is now mastered." :
+        verdict === "accent" ? `Correct, but watch the accents: ${tc.answer}. Mastered.` :
+        verdict === "typo" ? `Close enough. Check the spelling: ${tc.answer}. Mastered.` :
+        `The answer is: ${tc.answer}. You'll see this card again soon.`;
+      $("type-btns").innerHTML = `<button id="q-next" type="button">Next card</button>`;
+      $("q-next").addEventListener("click", () => { finishStep(); nextStep(); });
+      $("q-next").focus();
+    };
+    $("type-form").addEventListener("submit", e => { e.preventDefault(); if ($("typed").disabled) return; if (!$("typed").value.trim()) { $("typed").focus(); return; } mark(checkTyped($("typed").value, tc.answer)); });
+    $("type-idk").addEventListener("click", () => mark("wrong"));
+    $("typed").focus();
   } else {
     const opts = optionsFor(i);
     $("stage").innerHTML = head + `<div class="flash"><span class="tag">Pick the right answer</span><div class="front">${esc(card.front)}</div>
@@ -1161,10 +1244,10 @@ function nextStep() {
       const k = +btn.dataset.k, ok = k === i;
       document.querySelectorAll(".mc-opt").forEach(b => { b.disabled = true; if (+b.dataset.k === i) b.classList.add("right"); });
       if (!ok) btn.classList.add("wrong");
-      if (ok) { card.score = Math.min(3, Math.max(card.score, 1) + 1); card.right++; card.sRight++; study.right++; }
+      if (ok) { card.score = Math.max(card.score, 2); card.right++; card.sRight++; study.right++; }
       else { card.score = 1; card.wrong++; card.sWrong++; study.wrong++; }
       $("mc-note").hidden = false;
-      $("mc-note").textContent = ok ? (card.score >= 3 ? "Correct. This card is now mastered." : "Correct.") : "Not quite. The right answer is highlighted.";
+      $("mc-note").textContent = ok ? "Correct. Next time you'll type this one from memory." : "Not quite. The right answer is highlighted.";
       $("q-next").hidden = false; $("q-next").focus();
     }));
     $("q-next").addEventListener("click", () => { finishStep(); nextStep(); });
@@ -1197,7 +1280,7 @@ function renderStudySide() {
   $("sbreaks").textContent = study ? String(study.breaks) : "0";
   const cards = study ? study.cards : (deckChoice === "own" || !DECKS[deckChoice] ? [] : loadDeck(deckChoice).cards);
   $("deck-label").textContent = `Cards · ${study ? study.name : deckName(deckChoice)}`;
-  $("deck-list").innerHTML = cards.length ? cards.map(c => `<div><span>${esc(c.front)}</span><span class="dots">${"<b>●</b>".repeat(Math.max(0, c.score - 1))}${"○".repeat(3 - Math.max(0, c.score - 1))}</span></div>`).join("")
+  $("deck-list").innerHTML = cards.length ? cards.map(c => `<div><span>${esc(c.front)}</span><span class="dots" title="${["Not seen yet", "Seen", "Picked correctly", "Typed correctly: mastered"][c.score]}">${"<b>●</b>".repeat(Math.max(0, c.score - 1))}${"○".repeat(2 - Math.max(0, c.score - 1))}</span></div>`).join("")
     : `<p class="hint">Your cards appear here once you start.</p>`;
 }
 
