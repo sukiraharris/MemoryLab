@@ -7,35 +7,36 @@
 <meta name="description" content="An adaptive study system using reinforcement learning. CS 4100 final project by Sukira Harris.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cardo:ital,wght@0,400;0,700;1,400&family=Montserrat:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
 /* Layout: a study notebook. One working spread for the session, then policy grids, comparisons and training. */
 :root {
-  --paper: #FBF3E4;
-  --panel: #FFFBF3;
-  --ink: #3A1420;
-  --muted: #7A5A48;
-  --line: #EAD9BC;
-  --wine: #B32638;
-  --wine-soft: #F6E7C8;
-  --gold-soft: #F3D9A4;
-  --good: #23824F;
+  --paper: #F4EEE2;
+  --panel: #FBF8F1;
+  --ink: #16221E;
+  --muted: #5B6862;
+  --line: #E0D7C4;
+  --wine: #1F5C4A;
+  --wine-soft: #E6E2CF;
+  --good: #1F7A55;
   --warn: #A8681F;
-  --gold: #E9B44C;
-  --stripes: repeating-linear-gradient(90deg, #B32638 0 44px, #F6E7C8 44px 88px);
-  --font-display: "Young Serif", "Iowan Old Style", Georgia, serif;
-  --font-body: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --gold: #C49A45;
+  --gold-soft: #EFE6CC;
+  --red: #A3312C;
+  --stripes: repeating-linear-gradient(90deg, #1F5C4A 0 44px, #F4EEE2 44px 88px);
+  --font-display: "Cardo", "Iowan Old Style", Georgia, serif;
+  --font-body: "Montserrat", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-data: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --paper: #1C0A10; --panel: #2A0F17; --ink: #FBEFD9; --muted: #D2B8A0; --line: #5C2B36;
-    --wine: #E9B44C; --wine-soft: #3E2A14; --gold-soft: #4A3516; --good: #6FD39B; --warn: #F0A85A; --gold: #E9B44C; color-scheme: dark;
+    --paper: #0E1F1A; --panel: #142A23; --ink: #F1EBDD; --muted: #AFC0B7; --line: #27443A;
+    --wine: #D4AE5E; --wine-soft: #2A3A2A; --gold-soft: #3A3A24; --good: #6FD3A0; --warn: #F0A85A; --gold: #C49A45; --red: #E0675F; color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --paper: #1C0A10; --panel: #2A0F17; --ink: #FBEFD9; --muted: #D2B8A0; --line: #5C2B36;
-  --wine: #E9B44C; --wine-soft: #3E2A14; --gold-soft: #4A3516; --good: #6FD39B; --warn: #F0A85A; --gold: #E9B44C; color-scheme: dark;
+  --paper: #0E1F1A; --panel: #142A23; --ink: #F1EBDD; --muted: #AFC0B7; --line: #27443A;
+    --wine: #D4AE5E; --wine-soft: #2A3A2A; --gold-soft: #3A3A24; --good: #6FD3A0; --warn: #F0A85A; --gold: #C49A45; --red: #E0675F; color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
@@ -370,6 +371,36 @@ kbd { font-family: var(--font-data); font-size: 11px; border: 1px solid var(--li
 @media (prefers-reduced-motion: reduce) { .celebrate, .celebrate .star, .dots.pop b { animation: none !important; } }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+/* ---- Ringmaster Deco theme ---- */
+.cmp-bar.learned { background: var(--gold); }
+.buddy-pick { display: grid; grid-template-columns: repeat(5, auto); gap: 5px; } .buddy-pick button { font-size: 11px; padding: 6px 4px; min-width: 0; }
+
+.door-top.alt { background: repeating-linear-gradient(90deg, #C49A45 0 44px, #F4EEE2 44px 88px) !important; }
+.door-btn.primary, .navlinks a[aria-current="page"] { color: #fff !important; }
+.bigtop { background:radial-gradient(ellipse at 40% 30%, #17483B 0%, #0C2a22 75%); --ink:#F4EEE2; --muted:#B8C7BE; --line:#2A5A4C; --panel:#0C2A22; --paper:#0C2A22;
+  --wine:#C49A45; --wine-soft:#2A5A4C; }
+.bigtop .tent { background: var(--stripes) !important; }
+.bigtop .bunting i { border-top-color:#C49A45 !important; } .bigtop .bunting i:nth-child(3n+2) { border-top-color:#F4EEE2 !important; }
+.bigtop .bunting i:nth-child(3n) { border-top-color:#A3312C !important; }
+.bigtop .panel { background:rgba(12,42,34,.72); border-color:#2A5A4C; }
+.bigtop #study-side { background: radial-gradient(ellipse at 50% 0%, rgba(255,240,200,.16) 0%, rgba(12,42,34,.72) 58%); }
+.bigtop .flash { background:#F4EEE2; --ink:#16221E; --muted:#16221Eaa; --line:#C9B98E; --paper:#F4EEE2; --panel:#F4EEE2;
+  --wine:#1F5C4A; --wine-soft:#C9B98E; }
+.bigtop .flash::before, .bigtop .flash::after { background:#0C2A22; }
+.bigtop .flash .tag { color:#1F5C4A; border-bottom-color:#C9B98E; }
+.bigtop .flash .mc-opt { border-color:#16221E; background:#F4EEE2; }
+.bigtop button:not(.ghost):not(.mc-opt):not(.tab):not(#focus-btn):not(.focus-bar button):not(.choices button) { color:#0C2A22; }
+.bigtop .choices button[aria-pressed="true"] { color:#0C2A22; }
+.bigtop .flash button:not(.ghost):not(.mc-opt) { color:#fff; }
+.bigtop select, .bigtop textarea, .bigtop input { background: rgba(255,255,255,.08); border-color:#2A5A4C; color:#F4EEE2; }
+
+.door-top.alt { background: repeating-linear-gradient(90deg, #C49A45 0 44px, #F4EEE2 44px 88px) !important; }
+.door-btn.primary, .navlinks a[aria-current="page"] { color: var(--panel) !important; }
+h1 { letter-spacing: .01em; } .eyebrow { color: var(--wine) !important; }
+.section-head h2::after { background: linear-gradient(90deg, var(--gold) 0 33%, var(--wine) 33% 66%, var(--gold) 66%); }
+.bigtop .flash .mc-opt.right { background: #1F7A55; border-color: #17573D; color: #fff; }
+.bigtop .flash .mc-opt.wrong { background: #F2D9D3; border-color: #A3312C; color: #A3312C; }
+
 </style>
 </head>
 <body>
@@ -627,7 +658,7 @@ kbd { font-family: var(--font-data); font-size: 11px; border: 1px solid var(--li
 
   <footer>
     <span>MemoryLab · CS 4100 final project, Northeastern University, Fall 2026</span>
-    <span>Version 12 · 14 Dec 2026</span>
+    <span>Version 13 · 14 Dec 2026</span>
     <a href="https://github.com/sukiraharris/MemoryLab" target="_blank" rel="noopener">Code on GitHub</a>
   </footer>
 </div>
@@ -1012,7 +1043,7 @@ function renderTransfer() {
       const v = transfer[dst][src], own = transfer[dst][dst], pct = 100 * (v - own) / Math.abs(own);
       if (pct < worst.pct) worst = { pct, src, dst };
       const shade = Math.min(1, -pct / 50);
-      const bg = src === dst ? "transparent" : `color-mix(in srgb, #B32638 ${Math.round(shade * 100)}%, var(--gold-soft))`;
+      const bg = src === dst ? "transparent" : `color-mix(in srgb, var(--red) ${Math.round(shade * 100)}%, var(--gold-soft))`;
       const fg = shade > 0.5 && src !== dst ? "#FFF8EA" : "var(--ink)";
       html += `<td><div class="tcell" style="background:${bg};color:${fg}">${v.toFixed(3)}<small>${src === dst ? "own policy" : (pct > -0.05 ? "±0.0%" : pct.toFixed(1) + "%")}</small></div></td>`;
     }
@@ -1935,12 +1966,12 @@ let buddyName = (() => { try { return localStorage.getItem("memorylab-buddy") ||
 let buddyGone = false;
 
 function platformSVG() {
-  const stripes = Array.from({ length: 11 }, (_, i) => `<rect x="${50 + i * 14}" y="200" width="14" height="40" fill="${i % 2 ? "#F4EDE4" : "#A8243D"}"/>`).join("");
+  const stripes = Array.from({ length: 11 }, (_, i) => `<rect x="${50 + i * 14}" y="200" width="14" height="40" fill="${i % 2 ? "#F4EEE2" : "#1F5C4A"}"/>`).join("");
   return `<g class="platform"><defs><clipPath id="drum"><path d="M50 200 L190 200 L190 238 A70 12 0 0 1 50 238 Z"/></clipPath></defs>
     <ellipse cx="120" cy="240" rx="72" ry="10" fill="rgba(0,0,0,.12)"/>
     <g clip-path="url(#drum)">${stripes}</g>
-    <path d="M50 236 A70 12 0 0 0 190 236" stroke="#D4A537" stroke-width="3" fill="none"/>
-    <ellipse cx="120" cy="200" rx="70" ry="12" fill="#F4EDE4" stroke="#D4A537" stroke-width="3"/></g>`;
+    <path d="M50 236 A70 12 0 0 0 190 236" stroke="#C49A45" stroke-width="3" fill="none"/>
+    <ellipse cx="120" cy="200" rx="70" ry="12" fill="#F4EEE2" stroke="#C49A45" stroke-width="3"/></g>`;
 }
 function balloonsSVG(n, animateLast) {
   const b = BUDDIES[buddyName], [ax, ay] = b.anchor, shown = Math.min(n, BALLOON_SPOTS.length);
