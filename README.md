@@ -1,68 +1,69 @@
-# MemoryLab
+MemoryLab
 
-**An adaptive study system using reinforcement learning.**
-CS 4100 (Artificial Intelligence) final project · Northeastern University · Fall 2026 · Sukira Harris
+An adaptive study system using reinforcement learning. CS 4100 (Artificial Intelligence) final project · Northeastern University · Fall 2026 · Sukira Harris
 
-MemoryLab models studying as a Markov Decision Process. At each step an agent decides whether a simulated student should **review** material, do **active recall**, or **take a break**, aiming to build mastery while keeping fatigue and wasted study time down. The main question: **do students with different characteristics need different study strategies?**
+MemoryLab models studying as a Markov Decision Process. At each step an agent decides whether a simulated student should review material, do active recall, or take a break, aiming to build mastery while keeping fatigue and wasted study time down. The main question: do students with different characteristics need different study strategies?
 
-## The MDP
-
-| Component | Definition |
-|---|---|
-| State | (mastery 0–4, fatigue 0–2, attention 0–2): 45 states, start at (0, 0, 2) |
-| Actions | review, active recall, break |
-| Transitions | probabilistic; learning depends on attention and fatigue; recall needs some prior mastery; small chance of forgetting |
-| Reward | `1.0 × mastery gained − 0.05 × fatigue − 0.05 per step` |
-| Discount | γ = 0.95 |
+The MDP
+Component	Definition
+State	(mastery 0–4, fatigue 0–2, attention 0–2): 45 states, start at (0, 0, 2)
+Actions	review, active recall, break
+Transitions	probabilistic; learning depends on attention and fatigue; recall needs some prior mastery; small chance of forgetting
+Reward	1.0 × mastery gained − 0.05 × fatigue − 0.05 per step
+Discount	γ = 0.95
 
 Three student profiles share everything except their transition probabilities:
 
-- **A: stable attention**
-- **B: fluctuating attention.** Attention jumps up or down at random, whatever the action.
-- **C: fatigues quickly.** Fatigue rises faster and recovers more slowly.
+A: stable attention
+B: fluctuating attention. Attention jumps up or down at random, whatever the action.
+C: fatigues quickly. Fatigue rises faster and recovers more slowly.
+Key results (30-step sessions, 2,000 simulated sessions each)
 
-## Key results (30-step sessions, 2,000 simulated sessions each)
+1. Different students get different optimal strategies. Share of session steps per action under each profile's optimal policy:
 
-**1. Different students get different optimal strategies.** Share of session steps per action under each profile's optimal policy:
-
-| Profile | Review | Recall | Break |
-|---|---:|---:|---:|
-| A: stable attention | 29% | 26% | 45% |
-| B: fluctuating attention | 50% | 11% | 39% |
-| C: fatigues quickly | 25% | 15% | 60% |
+Profile	Review	Recall	Break
+A: stable attention	29%	26%	45%
+B: fluctuating attention	50%	11%	39%
+C: fatigues quickly	25%	15%	60%
 
 B relies on review, because recall depends heavily on attention. C rests most.
 
-**2. The optimal policy beats every baseline on all four metrics for every profile.** For example, for profile A it reaches final mastery 2.50 vs 2.18 (simple rule), 1.59 (fixed schedule) and 1.61 (random), with average fatigue 0.34 vs 1.06–1.29.
+2. The optimal policy beats every baseline on all four metrics for every profile. For example, for profile A it reaches final mastery 2.50 vs 2.18 (simple rule), 1.59 (fixed schedule) and 1.61 (random), with average fatigue 0.34 vs 1.06–1.29.
 
-**3. Personalisation matters most for the fluctuating-attention student.** Using another profile's optimal policy on student B loses 19.5% (A's policy) or 47.4% (C's policy) of B's expected value. A and C lose at most 2.7%. Computed exactly by policy evaluation.
+3. The wrong plan hurts, but one cautious plan works for everyone. Using another profile's optimal policy on student B loses 19.5% (A's policy) or 47.4% (C's policy) of B's expected value, computed exactly by policy evaluation. But B's own review-heavy policy, which is also the optimal policy for an "average" student, loses at most 1.3% on A and C. With these profiles, a well-chosen general policy is almost as good as a personalised one.
 
-**4. Q-learning recovers the optimal policy** without the transition probabilities: its actions are optimal in 89–93% of states, and its session reward matches value iteration within noise.
+4. Q-learning recovers the optimal policy without the transition probabilities: its actions are optimal in 89–93% of states, and its session reward matches value iteration within noise.
 
-**5. Sensitivity.** Raising the fatigue penalty makes all tutors rest more. At `w_fatigue = 0.2` the optimal policy for profile C stops studying altogether, which shows how strongly the reward weights shape the result. The discount factor has little effect between 0.8 and 0.99.
+5. Sensitivity. Raising the fatigue penalty makes all tutors rest more. At w_fatigue = 0.2 the optimal policy for profile C stops studying altogether, which shows how strongly the reward weights shape the result. The discount factor has little effect between 0.8 and 0.99.
 
-## Files
+6. An adaptive tutor can work out who the student is. Starting with no idea which profile it is teaching, a tutor that updates a Bayesian belief over the three profiles after every step identifies the student correctly in 86–98% of sessions by step 30, and comes within 1.1% of a tutor that is told the profile.
 
-| File | What it does |
-|---|---|
-| `environment.py` | Student simulator: states, actions, profiles, transition model, rewards |
-| `value_iteration.py` | Value iteration and exact policy evaluation |
-| `baselines.py` | Random, fixed-schedule and simple-rule policies; the evaluation metrics |
-| `q_learning.py` | Tabular Q-learning, compared with value iteration |
-| `experiments.py` | Runs every experiment; writes `results/*.csv` and `figures/*.png` |
-| `test_environment.py` | 11 behaviour tests |
+7. Personalisation pays off once students are different enough. Scaling the differences between profiles up shows the general policy holds until about 1.25× the normal differences, then loses up to 0.14 value on student B, while the adaptive tutor stays within 0.01 of the tutor that knows the profile. At 2.5× and beyond, student C's best plan is to stop studying; the adaptive tutor then sometimes rests while unsure whether it has A or C, learns little from resting, and loses value on A. It never experiments to find out who the student is.
 
-## Run it
+8. A tutor that experiments identifies students better, at a small cost. The adaptive tutor above (QMDP) never takes an action just to learn who the student is. A Thompson-sampling tutor draws a profile from its belief each step and follows that profile's plan, so it sometimes tests a student it is unsure about. When students are very different (×2.75), it identifies the student correctly 98% of the time instead of 79–93% and cuts the value lost on student A from 0.21 to 0.09. The price of exploring is a slightly larger loss on B and C (for example 0.007 → 0.031 on B): the exploration-exploitation trade-off.
 
-```bash
+Web app
+
+docs/index.html is the live site. Besides the simulation demos, it has a Study for real mode: you study a flashcard deck (CS 4100, Spanish, anatomy, or your own notes) and the adaptive tutor chooses review, test or break after every card from your answers, confidence ratings and check-ins. It tracks how well you know each card with Bayesian knowledge tracing, saves progress for spaced review, and shows the tutor's belief-weighted values for each action. A few safety rules sit on top of the trained policy, because a policy trained on simulated students can get stuck with a real person (for example, suggesting break after break). This is a working prototype, not evidence that it improves learning.
+
+Files
+File	What it does
+environment.py	Student simulator: states, actions, profiles, transition model, rewards
+value_iteration.py	Value iteration and exact policy evaluation
+baselines.py	Random, fixed-schedule and simple-rule policies; the evaluation metrics
+q_learning.py	Tabular Q-learning, compared with value iteration
+adaptive_tutor.py	Tutors that identify the student with a Bayesian belief over profiles (QMDP and Thompson sampling)
+experiments.py	Runs every experiment; writes results/*.csv and figures/*.png
+test_environment.py	15 behaviour tests
+Run it
+bash
 pip3 install -r requirements.txt
-python3 test_environment.py    # 11/11 tests should pass
+python3 test_environment.py    # 15/15 tests should pass
 python3 value_iteration.py     # optimal policy per profile
 python3 baselines.py           # baseline metrics
 python3 q_learning.py          # Q-learning vs value iteration (~10 s)
-python3 experiments.py         # all experiments, tables and figures (~15 s)
-```
-
-## Limitations
+python3 adaptive_tutor.py      # adaptive tutor vs one policy for everyone (~1 s)
+python3 experiments.py         # all experiments, tables and 10 figures (~30 s)
+Limitations
 
 The simulator is a simplified model with hand-set parameters, chosen so that the trade-offs between learning, fatigue and attention are visible. It is not a validated model of human cognition, attention or ADHD, and the profiles are not diagnoses. The results describe how the algorithms behave under these assumptions. The sensitivity analysis shows that the conclusions depend on the reward weights, and showing that real students benefit would need a user study.

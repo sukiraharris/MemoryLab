@@ -15,9 +15,16 @@ iteration) by the current belief, a QMDP-style approximation:
 
     action = argmax_a  Σ_k  b(k) · Q_k(s, a)
 
+QMDP assumes all uncertainty disappears after one step, so it never takes an
+action just to find out who the student is. The Thompson-sampling tutor fixes
+this: each step it draws a profile k with probability b(k) and follows that
+profile's optimal policy. While unsure, it sometimes acts like a student who
+should be tested, which reveals more about who the student really is.
+
 Compared tutors (each evaluated on students of every profile):
     Oracle          knows the true profile, uses its optimal policy (upper bound)
-    Adaptive        Bayesian belief over profiles + belief-weighted Q-values
+    Adaptive        Bayesian belief over profiles + belief-weighted Q-values (QMDP)
+    Thompson        Bayesian belief over profiles + Thompson sampling
     Average student one policy for everyone: optimal for the "average" student
                     whose transitions are the mean of A, B and C (no personalisation)
     Wrong profile   uses the optimal policy of a different profile
@@ -77,7 +84,7 @@ def average_student_policy(models) -> np.ndarray:
 def run(true_profile: str, tutor: str, models, n: int = 10_000, seed: int = 0,
         policy: np.ndarray | None = None, record_belief: bool = False):
     """Simulate n sessions on students of `true_profile`.
-    tutor: 'oracle' | 'adaptive' | 'fixed' (uses `policy`)."""
+    tutor: 'oracle' | 'adaptive' | 'thompson' | 'fixed' (uses `policy`)."""
     true = models[true_profile]
     cum = np.cumsum(true["P"], axis=2)
     cum[:, :, -1] = 1.0
@@ -87,6 +94,7 @@ def run(true_profile: str, tutor: str, models, n: int = 10_000, seed: int = 0,
     belief = np.full((n, len(NAMES)), 1.0 / len(NAMES))
     Qs = np.stack([models[k]["vi"].Q for k in NAMES])        # (3, 45, 3)
     Ps = np.stack([models[k]["P"] for k in NAMES])           # (3, 45, 3, 45)
+    pols = np.stack([models[k]["vi"].policy for k in NAMES])  # (3, 45)
     total = np.zeros(n)
     disc = np.zeros(n)
     true_idx = NAMES.index(true_profile)
@@ -98,6 +106,10 @@ def run(true_profile: str, tutor: str, models, n: int = 10_000, seed: int = 0,
         elif tutor == "adaptive":
             q = np.einsum("nk,kna->na", belief, Qs[:, s, :])  # belief-weighted Q(s, ·)
             a = q.argmax(axis=1)
+        elif tutor == "thompson":
+            # Thompson sampling: draw a profile from the current belief, act as if it were true.
+            k = (belief.cumsum(axis=1) < rng.random(n)[:, None]).sum(axis=1)
+            a = pols[k, s]
         else:
             a = policy[s]
         s2 = (cum[s, a] < rng.random(n)[:, None]).sum(axis=1)
@@ -132,6 +144,7 @@ def compare(models, n: int = 10_000):
     for k in NAMES:
         tutors = {"Oracle (knows profile)": run(k, "oracle", models, n),
                   "Adaptive (Bayesian)": run(k, "adaptive", models, n),
+                  "Thompson sampling": run(k, "thompson", models, n),
                   "Average-student policy": run(k, "fixed", models, n, policy=avg_pol)}
         for other in NAMES:
             if other != k:

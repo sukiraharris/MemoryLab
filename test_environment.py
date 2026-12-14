@@ -118,6 +118,14 @@ def test_scaled_profiles_match_originals_at_scale_1():
     assert same["B"].p_attention_swing == 0 and same["C"].p_fatigue_recall == A.p_fatigue_recall
 
 
+def test_thompson_explores_when_students_differ_a_lot():
+    import adaptive_tutor as AT
+    m = AT.build_models(profiles=AT.scaled_profiles(3.0))
+    qmdp = AT.run("A", "adaptive", m, n=2000, seed=5, record_belief=True)["map_correct"][30]
+    ts = AT.run("A", "thompson", m, n=2000, seed=5, record_belief=True)["map_correct"][30]
+    assert ts > qmdp + 0.1, (qmdp, ts)
+
+
 if __name__ == "__main__":
     tests = [f for name, f in dict(globals()).items() if name.startswith("test_")]
     failed = 0

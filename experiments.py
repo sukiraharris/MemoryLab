@@ -13,6 +13,7 @@ figures to figures/:
   7. Q-learning vs value iteration                        results/q_learning.csv, fig7_q_learning.png
   8. Adaptive tutor: identifying the student              results/adaptive.csv, fig8_identification.png
   9. How different must students be for personalisation   results/how_different.csv, fig9_how_different.png
+ 10. Exploration: QMDP vs Thompson sampling               fig10_exploration.png
 
 Run:  python3 experiments.py      (about 1 minute)
 """
@@ -333,7 +334,8 @@ fig.savefig("figures/fig8_identification.png"); plt.close(fig)
 # ---------------------------------------------------------------------------
 
 scales = [0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 2.75, 3.0]
-sweep = {k: {"one": [], "adapt": [], "one_ci": [], "adapt_ci": []} for k in names}
+sweep = {k: {"one": [], "adapt": [], "ts": [], "one_ci": [], "adapt_ci": [], "ts_ci": []} for k in names}
+ident_sweep = {"adapt": [], "ts": []}
 sweep_rows = []
 for sc in scales:
     m = AT.build_models(profiles=AT.scaled_profiles(sc))
@@ -342,22 +344,26 @@ for sc in scales:
         o = AT.run(k, "oracle", m, 8000, seed=11)["discounted"]
         a = AT.run(k, "adaptive", m, 8000, seed=11)["discounted"]
         g = AT.run(k, "fixed", m, 8000, seed=11, policy=avg)["discounted"]
-        la, lg = a - o, g - o                      # paired by seed: same students, different tutors
+        th = AT.run(k, "thompson", m, 8000, seed=11)["discounted"]
+        la, lg, lt = a - o, g - o, th - o          # same seed: same students, different tutors
         ci = lambda x: 1.96 * x.std(ddof=1) / np.sqrt(len(x))
-        sweep[k]["adapt"].append(-la.mean()); sweep[k]["one"].append(-lg.mean())
-        sweep[k]["adapt_ci"].append(ci(la)); sweep[k]["one_ci"].append(ci(lg))
-        sweep_rows.append([sc, k, f"{o.mean():.4f}", f"{-lg.mean():.4f}", f"{-la.mean():.4f}"])
-write_csv("results/how_different.csv", ["scale", "profile", "oracle_return", "one_size_loss", "adaptive_loss"],
-          sweep_rows)
+        sweep[k]["adapt"].append(-la.mean()); sweep[k]["one"].append(-lg.mean()); sweep[k]["ts"].append(-lt.mean())
+        sweep[k]["adapt_ci"].append(ci(la)); sweep[k]["one_ci"].append(ci(lg)); sweep[k]["ts_ci"].append(ci(lt))
+        sweep_rows.append([sc, k, f"{o.mean():.4f}", f"{-lg.mean():.4f}", f"{-la.mean():.4f}", f"{-lt.mean():.4f}"])
+    ident_sweep["adapt"].append(np.mean([AT.run(k, "adaptive", m, 3000, seed=5, record_belief=True)["map_correct"][30] for k in names]))
+    ident_sweep["ts"].append(np.mean([AT.run(k, "thompson", m, 3000, seed=5, record_belief=True)["map_correct"][30] for k in names]))
+write_csv("results/how_different.csv", ["scale", "profile", "oracle_return", "one_size_loss", "qmdp_adaptive_loss",
+                                        "thompson_loss"], sweep_rows)
 
 fig, axes = plt.subplots(1, 3, figsize=(11, 3.8), sharey=True)
 for ax, k in zip(axes, names):
     ax.axvspan(2.45, 3.05, color=GRID, lw=0)
-    for key, color, label in (("one", NEUTRAL, "one policy for everyone"),
-                              ("adapt", PROFILE_COLOR[k], "adaptive tutor")):
+    for key, color, ls, label in (("one", INK_2, "-", "one policy for everyone"),
+                                  ("adapt", PROFILE_COLOR[k], "-", "adaptive tutor (QMDP)"),
+                                  ("ts", PROFILE_COLOR[k], "--", "adaptive tutor (Thompson)")):
         y, e = np.array(sweep[k][key]), np.array(sweep[k][key + "_ci"])
-        ax.fill_between(scales, y - e, y + e, color=color, alpha=0.18, lw=0)
-        ax.plot(scales, y, color=color if key == "adapt" else INK_2, lw=2, marker="o", ms=4,
+        ax.fill_between(scales, y - e, y + e, color=color, alpha=0.15, lw=0)
+        ax.plot(scales, y, color=color, lw=2, ls=ls, marker="o" if ls == "-" else "s", ms=4,
                 mec="white", mew=1, label=label)
     ax.axvline(1, color=INK_2, lw=0.8, ls="--")
     ax.text(1.04, 0.255, "profiles as\nin the report", fontsize=7.5, color=INK_2, va="top")
@@ -369,14 +375,43 @@ for ax in axes:
 axes[0].set_ylabel("value lost vs a tutor that\nknows the profile (lower is better)")
 axes[0].set_ylim(-0.01, 0.26)
 from matplotlib.lines import Line2D
-fig.legend([Line2D([], [], color=INK_2, lw=2, marker="o", ms=4)] +
-           [Line2D([], [], color=PROFILE_COLOR[k], lw=2, marker="o", ms=4) for k in names],
-           ["one policy for everyone (grey)"] + [f"adaptive tutor on student {k}" for k in names],
-           ncol=4, loc="lower center", fontsize=8.5, bbox_to_anchor=(0.5, -0.02))
-fig.suptitle("One policy for everyone works while students are similar; the adaptive tutor keeps up as they diverge",
+fig.legend([Line2D([], [], color=INK_2, lw=2, marker="o", ms=4),
+            Line2D([], [], color=INK, lw=2, marker="o", ms=4),
+            Line2D([], [], color=INK, lw=2, ls="--", marker="s", ms=4)],
+           ["one policy for everyone (grey)", "adaptive tutor, QMDP (solid, student's colour)",
+            "adaptive tutor, Thompson sampling (dashed)"],
+           ncol=3, loc="lower center", fontsize=8.5, bbox_to_anchor=(0.5, -0.02))
+fig.suptitle("One policy for everyone works while students are similar; adaptive tutors keep up as they diverge",
              x=0.02, ha="left", fontweight="bold", fontsize=11.5)
 fig.tight_layout(rect=(0, 0.07, 1, 1))
 fig.savefig("figures/fig9_how_different.png"); plt.close(fig)
+
+# ---------------------------------------------------------------------------
+# 10. Exploration: does Thompson sampling identify the student better?
+# ---------------------------------------------------------------------------
+
+fig, axes = plt.subplots(1, 2, figsize=(10.5, 3.8))
+ax = axes[0]
+ax.plot(scales, ident_sweep["adapt"], color=INK_2, lw=2, marker="o", ms=4, mec="white", label="QMDP (never explores)")
+ax.plot(scales, ident_sweep["ts"], color=ACCENT, lw=2, ls="--", marker="s", ms=4, mec="white", label="Thompson sampling")
+ax.axhline(1 / 3, color=INK_2, ls=":", lw=1); ax.text(3, 1 / 3 + 0.015, "chance", ha="right", fontsize=8, color=INK_2)
+ax.yaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1.0)); ax.set_ylim(0.3, 1.02)
+ax.set_xlabel("how different the students are (×)"); ax.set_ylabel("student identified\ncorrectly by step 30")
+ax.set_title("Identification (mean over A, B, C)", loc="left", fontsize=10); ax.legend(fontsize=8, loc="lower right")
+ax = axes[1]
+w = 0.26; xs = np.arange(len(scales))
+for j, k in enumerate(names):
+    diff = np.array(sweep[k]["adapt"]) - np.array(sweep[k]["ts"])     # > 0: Thompson loses less
+    ax.bar(xs + (j - 1) * w, diff, w, color=PROFILE_COLOR[k], label=f"student {k}")
+ax.axhline(0, color=INK_2, lw=0.8)
+ax.set_xticks(xs); ax.set_xticklabels([str(s_) if s_ in (0, 1, 2, 3) or s_ == 2.5 else "" for s_ in scales])
+ax.set_xlabel("how different the students are (×)"); ax.set_ylabel("value saved by Thompson\n(QMDP loss − Thompson loss)")
+ax.set_title("Exploring helps A at extremes, costs a little elsewhere", loc="left", fontsize=10); ax.legend(fontsize=8, loc="upper left")
+ax.grid(axis="x", visible=False)
+fig.suptitle("Exploration vs exploitation: a tutor that experiments learns who the student is",
+             x=0.02, ha="left", fontweight="bold", fontsize=11.5)
+fig.tight_layout()
+fig.savefig("figures/fig10_exploration.png"); plt.close(fig)
 
 # ---------------------------------------------------------------------------
 # Printed summary
@@ -414,4 +449,9 @@ for k in names:
 print("\n=== 9. Value lost vs oracle as students become more different (student B) ===")
 for sc, one, ad in zip(scales, sweep["B"]["one"], sweep["B"]["adapt"]):
     print(f"  ×{sc:<5} one policy for everyone {one:.3f}   adaptive tutor {ad:.3f}")
+
+print("\n=== 10. QMDP vs Thompson sampling (value lost vs oracle; identification by step 30) ===")
+for i, sc in enumerate(scales):
+    print(f"  ×{sc:<5}" + "".join(f"  {k}: {sweep[k]['adapt'][i]:.3f} vs {sweep[k]['ts'][i]:.3f}" for k in names)
+          + f"   identified {ident_sweep['adapt'][i]:.0%} vs {ident_sweep['ts'][i]:.0%}")
 print("\nSaved tables in results/ and figures in figures/.")

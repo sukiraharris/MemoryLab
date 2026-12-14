@@ -259,6 +259,23 @@ kbd { font-family: var(--font-data); font-size: 11px; border: 1px solid var(--li
 .dots.pop b:last-child { display: inline-block; animation: pop .5s cubic-bezier(.2, 1.6, .4, 1) both; }
 @keyframes pop { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 @keyframes spin { from { transform: rotate(-180deg) scale(.5); } to { transform: rotate(0) scale(1); } }
+.buddy { display: grid; gap: 8px; }
+.buddy-scene { color: var(--ink); }
+.buddy-scene svg { display: block; width: 100%; max-width: 260px; margin: 0 auto; height: auto; overflow: visible; }
+.buddy-pick { flex-wrap: nowrap; gap: 4px; }
+.buddy-pick button { flex: 1 1 0; min-width: 0; padding: 5px 2px; font-size: 11.5px; }
+.new-balloon { animation: balloon-in .6s cubic-bezier(.2, 1.5, .4, 1) both; }
+@keyframes balloon-in { from { transform: translateY(18px) scale(.2); opacity: 0; } to { transform: none; opacity: 1; } }
+.thinking { display: grid; gap: 6px; border: 1px dashed var(--line); border-radius: 10px; padding: 10px 12px; }
+.thinking .trow { display: grid; grid-template-columns: 62px 1fr 48px 64px; gap: 8px; align-items: center; font-size: 13px; }
+.thinking .ttrack { height: 9px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.thinking .tfill { display: block; height: 100%; background: var(--muted); }
+.thinking .trow.chosen .tfill { background: var(--wine); }
+.thinking .trow.chosen span:first-child { font-weight: 600; }
+.thinking .tval { font-family: var(--font-data); font-size: 12px; text-align: right; color: var(--muted); }
+.thinking .ttag { font-size: 11px; color: var(--wine); font-weight: 600; }
+@media (max-width: 420px) { .thinking .trow { grid-template-columns: 54px 1fr 42px 52px; } }
+@media (prefers-reduced-motion: reduce) { .new-balloon { animation: none !important; } }
 @media (prefers-reduced-motion: reduce) { .celebrate, .celebrate .star, .dots.pop b { animation: none !important; } }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
@@ -280,6 +297,13 @@ kbd { font-family: var(--font-data); font-size: 11px; border: 1px solid var(--li
     <div class="study">
       <div class="panel card-stage" id="stage" aria-live="polite"></div>
       <div class="panel" id="study-side">
+        <div class="buddy">
+          <div class="buddy-scene" id="buddy-scene"></div>
+          <div class="choices buddy-pick" role="group" aria-label="Choose your study buddy">
+            <button data-buddy="elephant">Elephant</button><button data-buddy="seal">Seal</button><button data-buddy="lion">Lion</button><button data-buddy="monkey">Monkey</button><button data-buddy="zebra">Zebra</button>
+          </div>
+          <p class="hint" id="buddy-count"></p>
+        </div>
         <div class="meters">
           <div class="meter mastery"><span class="label">Mastery</span><div class="pips" id="spip-m"></div><span class="meter-val" id="sval-m"></span></div>
           <div class="meter fatigue"><span class="label">Fatigue</span><div class="pips" id="spip-f"></div><span class="meter-val" id="sval-f"></span></div>
@@ -1122,6 +1146,7 @@ function startStudy() {
             reviewRun: 0, cooldown: 0, afterBreak: false, newNext: true, typedNext: false, mastered: 0,
             calib: { sure: [0, 0], unsure: [0, 0], guess: [0, 0] } };
   study.startMastery = deckMastery();
+  buddyGone = false;
   checkIn("Before you start: how are you feeling?");
 }
 
@@ -1257,6 +1282,19 @@ function checkTyped(typed, answer) {
    2. After 3 reviews in a row, it switches to a quick test, because reading alone never masters a card.
    3. When every card you have seen is mastered, it introduces a new one instead of testing.
    4. When every card is mastered, the session ends early. */
+/* What the tutor is weighing: the belief-weighted value Σ_k b(k)·Q_k(s, a) of each action, the
+   same numbers the adaptive tutor maximises. Bars are scaled between the lowest and highest value. */
+function thinkingPanel(s, act) {
+  const vals = ACTIONS.map(a => NAMES.reduce((x, n, k) => x + study.b[k] * model[n].vi.Q[s * 3 + a], 0));
+  const best = vals.indexOf(Math.max(...vals)), lo = Math.min(...vals), hi = Math.max(...vals);
+  const w = v => hi - lo < 1e-9 ? 100 : 12 + 88 * (v - lo) / (hi - lo);
+  const who = NAMES.map((n, k) => `${n} ${Math.round(100 * study.b[k])}%`).join(", ");
+  return `<details class="thinking" ${study.showThinking === false ? "" : "open"}><summary class="label">What the tutor is weighing</summary>
+    ${ACTIONS.map(a => `<div class="trow ${a === act ? "chosen" : ""}"><span>${ACT_NAME[a]}</span><span class="ttrack"><span class="tfill" style="width:${w(vals[a]).toFixed(0)}%"></span></span>` +
+      `<span class="tval">${vals[a].toFixed(2)}</span><span class="ttag">${a === best ? "highest" : ""}${a === act && a !== best ? "chosen" : ""}</span></div>`).join("")}
+    <p class="hint" style="margin:0">Expected future reward of each choice for a student in your state (mastery, energy, focus), averaged over who the tutor thinks you are: ${who}.${act !== best ? " A safety rule changed the choice this time (see the line above)." : ""}</p></details>`;
+}
+
 /* The best action other than resting, by the same belief-weighted values. */
 function bestStudyAction(s, b) {
   let best = REVIEW, bestQ = -Infinity;
@@ -1302,10 +1340,12 @@ function nextStep() {
   if (study.t > 0 && study.t % CHECKIN_EVERY === 0 && !study.checked) { study.checked = true; return checkIn("How are you doing?"); }
   study.checked = false;
   const { s, act, reason } = chooseActivity();
+  const prevThink = document.querySelector("#stage .thinking"); if (prevThink) study.showThinking = prevThink.open;
   study.s = s; study.act = act;
+  const think = thinkingPanel(s, act);
   if (act === REVIEW) study.reviewRun++; else if (act === RECALL) study.reviewRun = 0;  /* reviews since the last test */
   if (study.cooldown > 0) study.cooldown--;
-  const head = (text = reason) => `<div class="decision"><span class="chip a${act}">${ACT_NAME[act]}</span><p>${text}</p></div>`;
+  const head = (text = reason) => `<div class="decision"><span class="chip a${act}">${ACT_NAME[act]}</span><p>${text}</p></div>` + think;
 
   if (act === BREAK) {
     let left = BREAK_SECONDS;
@@ -1364,7 +1404,7 @@ function choiceTest(i, card, head) {
     const ok = chosen === i;
     document.querySelectorAll(".mc-opt").forEach(b => { if (+b.dataset.k === i) b.classList.add("right"); if (+b.dataset.k === chosen && !ok) b.classList.add("wrong"); });
     traceAnswer(card, ok, conf, "mc"); recordConf(conf, ok);
-    if (ok) { card.right++; card.sRight++; study.right++; if (conf !== "guess") card.score = Math.max(card.score, 2); else card.score = Math.max(card.score, 1); }
+    if (ok) { card.right++; card.sRight++; study.right++; study.newBalloon = true; if (conf !== "guess") card.score = Math.max(card.score, 2); else card.score = Math.max(card.score, 1); }
     else { card.wrong++; card.sWrong++; study.wrong++; card.score = 1; if (conf === "sure") { card.oops++; card.sOops++; } }
     const note = $("test-note"); note.hidden = false; note.className = ok ? "hint ok-note" : "error";
     note.textContent = ok ? (conf === "guess" ? "Right, but you guessed, so you'll pick this one again before typing it." : "Correct. Next time you'll type this one from memory.")
@@ -1389,7 +1429,7 @@ function typedTest(card, head) {
     const ok = verdict !== "wrong";
     traceAnswer(card, ok, conf, "typed"); if (conf !== "dont") recordConf(conf, ok);
     const wasMastered = card.score >= 3;
-    if (ok) { card.right++; card.sRight++; study.right++;
+    if (ok) { card.right++; card.sRight++; study.right++; study.newBalloon = true;
       if (conf === "guess") card.score = Math.max(card.score, 2); else { card.score = 3; card.unsure = conf === "unsure"; } }
     else { card.wrong++; card.sWrong++; study.wrong++; card.score = 1; if (conf === "sure") { card.oops++; card.sOops++; } }
     const note = $("test-note"); note.hidden = false; note.className = ok ? "hint ok-note" : "error";
@@ -1447,6 +1487,7 @@ function renderStudySide() {
       `<span class="dots ${c.justMastered ? "pop" : ""}" title="${["Not seen yet", "Seen", "Picked correctly", "Typed correctly: mastered"][c.score]}">${"<b>●</b>".repeat(filled)}${"○".repeat(2 - filled)}</span></div>`;
   }).join("") : `<p class="hint">Your cards appear here once you start.</p>`;
   if (study) study.cards.forEach(c => { c.justMastered = false; });
+  renderBuddy(study && study.newBalloon); if (study) study.newBalloon = false;
 }
 
 /* ---- End-of-session report ---- */
@@ -1503,11 +1544,18 @@ function showSummary() {
     Object.assign(study, { cards, sessions, t: 0, breaks: 0, skipped: 0, right: 0, wrong: 0, recent: [], history: [], counts: [0, 0, 0],
                            reviewRun: 0, cooldown: 0, afterBreak: false, mastered: 0, checked: true, calib: { sure: [0, 0], unsure: [0, 0], guess: [0, 0] } });
     study.startMastery = deckMastery();
+    buddyGone = false;
     checkIn("Ready for more? How are you feeling?");
   });
   $("s-new").addEventListener("click", () => { study = null; showStart(); });
   renderStudySide();
   drawStudyChart();
+  if (done) {
+    const scene = $("buddy-scene"), rect = scene.getBoundingClientRect();
+    const visible = rect.top >= 0 && rect.bottom <= window.innerHeight;
+    if (!visible) scene.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
+    setTimeout(floatAway, visible ? 700 : 1300);
+  }
 }
 
 function drawStudyChart() {
@@ -1553,6 +1601,133 @@ document.addEventListener("keydown", e => {
   if (k === "enter" && tag !== "button") return void click("[data-primary]");
 });
 
+/* ---------- Study buddy: an animal on a circus platform that collects balloons ---------- */
+const BUDDIES = {
+  elephant: { label: "Elephant", anchor: [176, 98], svg: `
+    <path d="M80 150 q-10 6 -8 18" stroke="#6E7A90" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <rect x="86" y="162" width="15" height="36" rx="6" fill="#7D889E"/><rect x="128" y="162" width="15" height="36" rx="6" fill="#7D889E"/>
+    <ellipse cx="116" cy="156" rx="40" ry="28" fill="#8E9AAF"/>
+    <rect x="100" y="166" width="15" height="32" rx="6" fill="#8E9AAF"/><rect x="142" y="164" width="15" height="34" rx="6" fill="#8E9AAF"/>
+    <g fill="#F4EDE4"><rect x="102" y="193" width="11" height="5" rx="2"/><rect x="144" y="193" width="11" height="5" rx="2"/></g>
+    <path d="M160 140 C 176 138, 182 122, 176 100" stroke="#8E9AAF" stroke-width="11" fill="none" stroke-linecap="round"/>
+    <circle cx="152" cy="126" r="22" fill="#8E9AAF"/>
+    <ellipse cx="136" cy="126" rx="15" ry="20" fill="#A3AEC2"/><ellipse cx="138" cy="127" rx="9" ry="13" fill="#E8B4B8"/>
+    <path d="M162 142 q8 4 12 -2" stroke="#F4EDE4" stroke-width="4" fill="none" stroke-linecap="round"/>
+    <circle cx="157" cy="119" r="2.6" fill="#2B2B2B"/><circle cx="158" cy="118" r="0.9" fill="#fff"/>` },
+  seal: { label: "Seal", anchor: [154, 124], svg: `
+    <ellipse cx="100" cy="196" rx="14" ry="5" fill="#4E5D6C" transform="rotate(-15 100 196)"/>
+    <ellipse cx="134" cy="196" rx="14" ry="5" fill="#4E5D6C" transform="rotate(15 134 196)"/>
+    <ellipse cx="117" cy="165" rx="26" ry="33" fill="#5E6E7E"/>
+    <ellipse cx="121" cy="170" rx="15" ry="22" fill="#8FA0B0"/>
+    <path d="M102 158 q-12 14 -8 24" stroke="#4E5D6C" stroke-width="9" fill="none" stroke-linecap="round"/>
+    <path d="M134 152 q12 -8 18 -26" stroke="#4E5D6C" stroke-width="9" fill="none" stroke-linecap="round"/>
+    <circle cx="121" cy="122" r="19" fill="#5E6E7E"/>
+    <ellipse cx="134" cy="129" rx="10" ry="7" fill="#8FA0B0"/>
+    <ellipse cx="141" cy="126" rx="3.2" ry="2.4" fill="#2B2B2B"/>
+    <g stroke="#2B2B2B" stroke-width="0.8" stroke-linecap="round"><path d="M136 131 l12 2"/><path d="M136 133 l11 5"/><path d="M131 131 l-9 3"/></g>
+    <circle cx="123" cy="116" r="2.8" fill="#2B2B2B"/><circle cx="124" cy="115" r="0.9" fill="#fff"/>` },
+  lion: { label: "Lion", anchor: [155, 124], svg: `
+    <path d="M92 190 C 76 188, 70 176, 74 166" stroke="#D99A3E" stroke-width="4" fill="none" stroke-linecap="round"/>
+    <circle cx="74" cy="163" r="6" fill="#A65A1E"/>
+    <ellipse cx="98" cy="192" rx="14" ry="7" fill="#D99A3E"/><ellipse cx="134" cy="192" rx="14" ry="7" fill="#D99A3E"/>
+    <ellipse cx="116" cy="165" rx="27" ry="31" fill="#E6AE55"/>
+    <ellipse cx="117" cy="172" rx="14" ry="19" fill="#F3D7A5"/>
+    <rect x="104" y="164" width="11" height="33" rx="5" fill="#E6AE55"/>
+    <path d="M130 152 q14 -6 22 -24" stroke="#E6AE55" stroke-width="10" fill="none" stroke-linecap="round"/>
+    <circle cx="154" cy="126" r="6" fill="#F3D7A5"/>
+    <g fill="#B5651D">${Array.from({ length: 14 }, (_, i) => { const a = i / 14 * Math.PI * 2; return `<circle cx="${(114 + 23 * Math.cos(a)).toFixed(1)}" cy="${(120 + 23 * Math.sin(a)).toFixed(1)}" r="9"/>`; }).join("")}<circle cx="114" cy="120" r="23"/></g>
+    <circle cx="114" cy="121" r="16" fill="#E6AE55"/>
+    <circle cx="103" cy="107" r="4" fill="#E6AE55"/><circle cx="125" cy="107" r="4" fill="#E6AE55"/>
+    <ellipse cx="114" cy="129" rx="8" ry="6" fill="#F3D7A5"/>
+    <path d="M110 125 h8 l-4 4 z" fill="#5A3418"/>
+    <circle cx="108" cy="118" r="2.4" fill="#2B2B2B"/><circle cx="120" cy="118" r="2.4" fill="#2B2B2B"/>` },
+  monkey: { label: "Monkey", anchor: [154, 122], svg: `
+    <path d="M100 186 C 76 190, 66 168, 82 160 C 92 156, 94 170, 86 170" stroke="#8B5A3C" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <ellipse cx="102" cy="193" rx="12" ry="6" fill="#7A4D33"/><ellipse cx="132" cy="193" rx="12" ry="6" fill="#7A4D33"/>
+    <ellipse cx="117" cy="168" rx="22" ry="26" fill="#8B5A3C"/>
+    <ellipse cx="117" cy="173" rx="13" ry="17" fill="#E8C39E"/>
+    <path d="M100 156 q-8 14 0 26" stroke="#8B5A3C" stroke-width="7" fill="none" stroke-linecap="round"/>
+    <path d="M132 154 q14 -6 20 -28" stroke="#8B5A3C" stroke-width="7" fill="none" stroke-linecap="round"/>
+    <circle cx="153" cy="124" r="5" fill="#E8C39E"/>
+    <circle cx="98" cy="125" r="8" fill="#8B5A3C"/><circle cx="98" cy="125" r="4.5" fill="#E8C39E"/>
+    <circle cx="136" cy="125" r="8" fill="#8B5A3C"/><circle cx="136" cy="125" r="4.5" fill="#E8C39E"/>
+    <circle cx="117" cy="124" r="19" fill="#8B5A3C"/>
+    <path d="M104 122 q0 -10 13 -8 q13 -2 13 8 q4 16 -13 16 q-17 0 -13 -16 z" fill="#E8C39E"/>
+    <circle cx="111" cy="121" r="2.4" fill="#2B2B2B"/><circle cx="123" cy="121" r="2.4" fill="#2B2B2B"/>
+    <path d="M111 131 q6 5 12 0" stroke="#5A3418" stroke-width="1.6" fill="none" stroke-linecap="round"/>` },
+  zebra: { label: "Zebra", anchor: [167, 124], svg: `
+    <defs><clipPath id="zebra-body"><ellipse cx="112" cy="156" rx="38" ry="22"/></clipPath>
+      <clipPath id="zebra-neck"><path d="M132 150 L144 110 L162 112 L150 156 Z"/></clipPath></defs>
+    <path d="M75 150 q-8 10 -6 20" stroke="#2B2B2B" stroke-width="2.5" fill="none" stroke-linecap="round"/><ellipse cx="69" cy="172" rx="3" ry="5" fill="#2B2B2B"/>
+    ${[88, 102, 122, 136].map(x => `<rect x="${x}" y="166" width="10" height="30" rx="4" fill="#F7F4EE" stroke="#2B2B2B" stroke-width="1"/><rect x="${x}" y="192" width="10" height="6" rx="2" fill="#2B2B2B"/>
+      <path d="M${x} 175 h10 M${x} 183 h10" stroke="#2B2B2B" stroke-width="2.5"/>`).join("")}
+    <ellipse cx="112" cy="156" rx="38" ry="22" fill="#F7F4EE" stroke="#2B2B2B" stroke-width="1"/>
+    <g clip-path="url(#zebra-body)" stroke="#2B2B2B" stroke-width="5" fill="none">
+      ${[84, 96, 108, 120, 132, 144].map(x => `<path d="M${x} 130 q-6 26 2 52"/>`).join("")}</g>
+    <path d="M132 150 L144 110 L162 112 L150 156 Z" fill="#F7F4EE" stroke="#2B2B2B" stroke-width="1"/>
+    <g clip-path="url(#zebra-neck)" stroke="#2B2B2B" stroke-width="4">${[118, 128, 138, 148].map(y => `<path d="M128 ${y} l40 -6"/>`).join("")}</g>
+    <path d="M140 116 l4 -8 l4 6 l4 -7 l4 6 l3 -5" stroke="#2B2B2B" stroke-width="3" fill="none" stroke-linejoin="round"/>
+    <ellipse cx="158" cy="114" rx="11" ry="17" fill="#F7F4EE" stroke="#2B2B2B" stroke-width="1" transform="rotate(-35 158 114)"/>
+    <ellipse cx="166" cy="124" rx="7" ry="6" fill="#3A3A3A"/>
+    <path d="M150 100 l-2 -9 l7 6 z" fill="#2B2B2B"/>
+    <circle cx="156" cy="108" r="2.3" fill="#2B2B2B"/>` },
+};
+const BALLOON_COLORS = ["#E4572E", "#F2A541", "#2E86AB", "#9B5DE5", "#3BB273", "#F15BB5", "#C0392B"];
+const BALLOON_SPOTS = (() => {                  /* golden-angle spiral: early balloons in the middle */
+  const out = [];
+  for (let i = 0; i < 36; i++) { const r = Math.sqrt((i + 0.5) / 36), t = i * 2.39996;
+    out.push([150 + 80 * r * Math.cos(t), 60 + 46 * r * Math.sin(t)]); }
+  return out;
+})();
+let buddyName = (() => { try { return localStorage.getItem("memorylab-buddy") || "elephant"; } catch (e) { return "elephant"; } })();
+let buddyGone = false;
+
+function platformSVG() {
+  const stripes = Array.from({ length: 11 }, (_, i) => `<rect x="${50 + i * 14}" y="200" width="14" height="40" fill="${i % 2 ? "#F4EDE4" : "#A8243D"}"/>`).join("");
+  return `<g class="platform"><defs><clipPath id="drum"><path d="M50 200 L190 200 L190 238 A70 12 0 0 1 50 238 Z"/></clipPath></defs>
+    <ellipse cx="120" cy="240" rx="72" ry="10" fill="rgba(0,0,0,.12)"/>
+    <g clip-path="url(#drum)">${stripes}</g>
+    <path d="M50 236 A70 12 0 0 0 190 236" stroke="#D4A537" stroke-width="3" fill="none"/>
+    <ellipse cx="120" cy="200" rx="70" ry="12" fill="#F4EDE4" stroke="#D4A537" stroke-width="3"/></g>`;
+}
+function balloonsSVG(n, animateLast) {
+  const b = BUDDIES[buddyName], [ax, ay] = b.anchor, shown = Math.min(n, BALLOON_SPOTS.length);
+  let strings = "", balls = "";
+  for (let i = 0; i < shown; i++) {
+    const [x, y] = BALLOON_SPOTS[i], c = BALLOON_COLORS[i % BALLOON_COLORS.length], cls = animateLast && i === shown - 1 ? ' class="new-balloon"' : "";
+    strings += `<path d="M${x.toFixed(1)} ${(y + 13).toFixed(1)} Q ${((x + ax) / 2 + 6).toFixed(1)} ${((y + ay) / 2).toFixed(1)} ${ax} ${ay}" stroke="currentColor" stroke-opacity=".45" stroke-width="0.8" fill="none"/>`;
+    balls += `<g${cls} style="transform-origin:${x.toFixed(1)}px ${(y + 12).toFixed(1)}px"><ellipse cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="10" ry="12.5" fill="${c}"/>
+      <path d="M${(x - 2.5).toFixed(1)} ${(y + 14.5).toFixed(1)} h5 l-2.5 -3 z" fill="${c}"/><ellipse cx="${(x - 3.5).toFixed(1)}" cy="${(y - 4).toFixed(1)}" rx="2.4" ry="3.6" fill="#fff" opacity=".45"/></g>`;
+  }
+  const extra = n > shown ? `<text x="214" y="22" text-anchor="end" font-family="var(--font-data)" font-size="12" fill="currentColor">+${n - shown}</text>` : "";
+  return strings + balls + extra;
+}
+function renderBuddy(animateLast) {
+  const n = study ? study.right : 0;
+  const rider = buddyGone ? "" : `<g class="rider">${balloonsSVG(n, animateLast)}<g class="animal">${BUDDIES[buddyName].svg}</g></g>`;
+  $("buddy-scene").innerHTML = `<svg viewBox="0 0 240 252" role="img" aria-label="${BUDDIES[buddyName].label} on a striped circus platform holding ${n} balloon${n === 1 ? "" : "s"}">${platformSVG()}${rider}</svg>`;
+  $("buddy-count").textContent = buddyGone ? `Your ${BUDDIES[buddyName].label.toLowerCase()} floated away. Start a new session to bring it back.`
+    : n ? `${n} balloon${n === 1 ? "" : "s"}: one for every right answer. Master the whole deck and they'll lift your ${BUDDIES[buddyName].label.toLowerCase()} away.`
+        : `Each right answer adds a balloon. Master the whole deck and your ${BUDDIES[buddyName].label.toLowerCase()} floats away.`;
+  document.querySelectorAll("[data-buddy]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.buddy === buddyName)));
+}
+function floatAway() {
+  const scene = $("buddy-scene"), svg = scene.querySelector("svg"); if (!svg || buddyGone) return;
+  const r = svg.getBoundingClientRect(), clone = svg.cloneNode(true);
+  clone.querySelector(".platform").remove();
+  Object.assign(clone.style, { position: "fixed", left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px",
+                               zIndex: 50, pointerEvents: "none", color: getComputedStyle(scene).color });
+  document.body.appendChild(clone);
+  buddyGone = true; renderBuddy();
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const anim = reduce
+    ? clone.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 1200, fill: "forwards" })
+    : clone.animate([{ transform: "translate(0,0) rotate(0deg)" }, { transform: "translate(-14px,-30vh) rotate(-4deg)" },
+                     { transform: "translate(16px,-65vh) rotate(4deg)" }, { transform: `translate(-6px,${-(r.bottom + 60)}px) rotate(-2deg)` }],
+                    { duration: 6000, easing: "ease-in", fill: "forwards" });
+  anim.onfinish = () => clone.remove();
+}
+
 /* ---------- Wiring ---------- */
 function selectProfile(n) {
   current = n;
@@ -1571,6 +1746,11 @@ $("retrain").addEventListener("click", () => startTraining(current, true));
 window.addEventListener("resize", () => { drawChart(); drawStudyChart(); });
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { drawChart(); drawStudyChart(); renderTransfer(); });
 
+document.querySelectorAll("[data-buddy]").forEach(b => b.addEventListener("click", () => {
+  buddyName = b.dataset.buddy; try { localStorage.setItem("memorylab-buddy", buddyName); } catch (e) {}
+  if (!study) buddyGone = false;
+  renderBuddy();
+}));
 renderGrids(); renderTransfer(); selectProfile("A"); showStart();
 </script>
 </body>
