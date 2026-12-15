@@ -395,7 +395,7 @@ fig, axes = plt.subplots(1, 2, figsize=(10.5, 3.8))
 ax = axes[0]
 ax.plot(scales, ident_sweep["adapt"], color=INK_2, lw=2, marker="o", ms=4, mec="white", label="QMDP (never explores)")
 ax.plot(scales, ident_sweep["ts"], color=ACCENT, lw=2, ls="--", marker="s", ms=4, mec="white", label="Thompson sampling")
-ax.axhline(1 / 3, color=INK_2, ls=":", lw=1); ax.text(3, 1 / 3 + 0.015, "chance", ha="right", fontsize=8, color=INK_2)
+ax.axhline(1 / 3, color=INK_2, ls=":", lw=1); ax.text(1.5, 1 / 3 + 0.015, "chance (1 in 3)", ha="center", fontsize=8, color=INK_2)
 ax.yaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1.0)); ax.set_ylim(0.3, 1.02)
 ax.set_xlabel("how different the students are (×)"); ax.set_ylabel("student identified\ncorrectly by step 30")
 ax.set_title("Identification (mean over A, B, C)", loc="left", fontsize=10); ax.legend(fontsize=8, loc="lower right")
